@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.moxno/privacyscrubber-mcp",
   "title": "PrivacyScrubber PII Masking MCP",
-  "description": "Local PII & secrets firewall for Claude, Cursor, Windsurf, and AI agents. Hides keys and customer data in memory and restores real values locally.",
+  "description": "Local PII & secrets firewall for Claude, Cursor, Windsurf & AI agents. Masks & restores in memory.",
   "websiteUrl": "https://privacyscrubber.com/pii-mcp/?utm_source=mcp_registry&utm_medium=server_json&utm_campaign=mcp_docs",
   "repository": {
     "url": "https://github.com/moxno/privacyscrubber-mcp",

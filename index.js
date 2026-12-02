@@ -1692,7 +1692,7 @@ function checkFreeTierLimit(isPro, isEval = false) {
     mcpLog(`${colors.cyan}[PrivacyScrubber] Feedback & missing patterns: https://privacyscrubber.com/uninstall/?mode=feedback&src=mcp${colors.reset}\n`);
   }
   if (count === STAR_PROMPT_THRESHOLD) {
-    mcpLog(`${colors.yellowBold}[PrivacyScrubber] Running locally in RAM (0 bytes egress). Repository: https://github.com/moxno/privacyscrubber-mcp${colors.reset}\n`);
+    mcpLog(`${colors.yellowBold}[PrivacyScrubber] Running locally in device memory (0 bytes egress). Repository: https://github.com/moxno/privacyscrubber-mcp${colors.reset}\n`);
   }
 
   if (update.alreadyAtLimit || count > FREE_TIER_DAILY_LIMIT) {
@@ -2116,7 +2116,7 @@ function formatCefEvent(eventData = {}) {
 
   const entitiesStr = Object.entries(entities).map(([k, v]) => `${k}:${v}`).join(',') || 'none';
   const frameworksStr = Array.isArray(frameworks) ? frameworks.join(',') : String(frameworks);
-  const safeMsg = `Sanitized ${tokensMasked} entity tokens in volatile RAM. 0 bytes network egress.`;
+  const safeMsg = `Sanitized ${tokensMasked} entity tokens in temporary local memory. 0 bytes network egress.`;
 
   const extension = [
     `src=${source}`,
@@ -2155,7 +2155,7 @@ function formatSyslogEvent(eventData = {}) {
   const orgStr = organization ? ` org="${organization.replace(/"/g, '')}"` : '';
 
   const sd = `[ztds@49152 risk="${riskLevel}" tokens="${tokensMasked}" frameworks="${frameworksStr}" session="${hashPrefix}"${orgStr}]`;
-  const msg = `Zero-Trust Data Sanitization executed in RAM. ${tokensMasked} token(s) masked. 0 bytes network egress.`;
+  const msg = `Zero-Trust Data Sanitization executed in local device memory. ${tokensMasked} token(s) masked. 0 bytes network egress.`;
 
   return `<${pri}>1 ${timestamp} ${hostname} privacyscrubber ${pid} ZTDS - ${sd} ${msg}`;
 }
@@ -2236,12 +2236,12 @@ TARGET SYSTEM: ${appName}
 ESTIMATED VOLUME: ${estimatedVolume}
 
 1. EXECUTIVE SUMMARY
-We propose standardizing on the PrivacyScrubber Developer SDK (@privacyscrubber/sdk) for in-memory Zero-Trust Data Sanitization across our AI ingestion pipelines. The SDK intercepts and redacts PII, regulatory identifiers, and cloud secrets locally in RAM before any prompt leaves our infrastructure.
+We propose standardizing on the PrivacyScrubber Developer SDK (@privacyscrubber/sdk) for in-memory Zero-Trust Data Sanitization across our AI ingestion pipelines. The SDK intercepts and redacts PII, regulatory identifiers, and cloud secrets in local process memory before any prompt leaves our infrastructure.
 
 2. ZERO-TRUST ARCHITECTURAL INVARIANTS
-* Zero Network Egress: 100% local in-memory processing. Zero external API calls, zero telemetry egress, zero third-party sub-processors.
-* In-Memory Volatility: All masking maps remain in volatile process RAM and are discarded after request completion.
-* Sub-Millisecond Latency: Executes in <0.1ms per prompt in local RAM, eliminating latency overhead.
+* Zero Network & Cloud Leakage (ZTDS™): 100% local in-memory processing. Zero external API calls, zero telemetry egress, no cloud DLP sub-processor added.
+* Temporary Local Mapping: All masking maps remain in temporary process memory and are discarded after request completion.
+* Sub-Millisecond Latency: Executes in <0.1ms per prompt in local memory, minimizing latency overhead.
 
 3. COMPLIANCE & REGULATORY COVERAGE
 Pre-configured for 30 specialized industry profiles and compliance frameworks:
@@ -2259,8 +2259,8 @@ Pre-configured for 30 specialized industry profiles and compliance frameworks:
   - Sub-processor Risk: Requires vendor DPA, external network egress.
 * PrivacyScrubber Developer SDK:
   - Cost: $299 / month flat (or $2,990 / year) for unlimited nodes, microservices, and prompts.
-  - Latency: <0.1ms (in-process RAM).
-  - Sub-processor Risk: Zero (pure in-memory software library).
+  - Latency: <0.1ms (in-process memory).
+  - Sub-processor Risk: No cloud DLP sub-processor added (pure local in-memory software library).
 
 5. ACTION REQUESTED
 Approve commercial license upgrade for ${developer} (${teamSize} engineers, unlimited backend nodes):
@@ -2290,21 +2290,21 @@ The SDK redacts PII, regulatory identifiers, and developer secrets **in-process 
 ---
 
 ### 2. Architectural Invariants (Zero-Trust Data Sanitization)
-* **Zero Remote Network Egress:** 100% of sanitization and token restoration executes in local Node.js process RAM. No prompt data or telemetry ever leaves our VPC/infrastructure.
-* **Ephemeral In-Memory Tokens:** Masking mappings (\`[EMAIL_1]\`, \`[NAME_1]\`, \`[SECRET_1]\`) are volatile and strictly scoped to request execution context.
+* **Zero Network & Cloud Leakage (ZTDS™):** 100% of sanitization and token restoration executes in local Node.js process memory. No prompt data or telemetry ever leaves our VPC/infrastructure.
+* **Temporary In-Memory Tokens:** Masking mappings (\`[EMAIL_1]\`, \`[NAME_1]\`, \`[SECRET_1]\`) stay in temporary local memory and are strictly scoped to request execution context.
 * **Ultra-Low Latency:** Micro-benchmarks verify <0.1ms execution overhead per prompt, compared to 200–400ms for network-based cloud DLP proxies.
 * **Full Reversibility:** Bidirectional round-trip reconstruction ensures downstream application logic receives intact responses without exposing sensitive data to model providers.
 
 ---
 
 ### 3. Compliance Framework Mapping
-The SDK enforces out-of-the-box sanitization matching mandatory compliance controls:
-* **GDPR (Regulation (EU) 2016/679) & CCPA/CPRA:** Eliminates cross-border PII transfer risk to third-party AI models.
-* **HIPAA (§164.514 Safe Harbor):** Automated scrubbing of Medical Record Numbers (MRNs), patient identifiers, and health insurance IDs.
-* **SOC 2 Type II & ISO 27001 (Control A.8.11):** Enforces data masking and prevents unauthorized logging of confidential client data.
+The SDK provides out-of-the-box technical safeguards supporting compliance controls (informational mapping, not a legal determination):
+* **GDPR (Regulation (EU) 2016/679) & CCPA/CPRA:** Reduces cross-border PII exposure before prompts reach third-party AI models and supports Art. 25/32 technical safeguards.
+* **HIPAA (§164.514 Safe Harbor):** Automated masking of Medical Record Numbers (MRNs), patient identifiers, and health insurance IDs to support de-identification workflows.
+* **SOC 2 Type II & ISO 27001 (Control A.8.11):** Supports data masking controls and helps prevent unauthorized logging of confidential client data.
 * **PCI DSS v4.0:** Sanitization of payment cards, IBANs, and financial ledger data.
 * **NIST SP 800-53:** DevOps secret interception for AWS keys, JWT tokens, database URIs, and private API keys.
-* **EU AI Act (Art. 50):** Data minimization and audit receipt verification.
+* **EU AI Act (Art. 50):** Data minimization and local SHA-256 audit receipt generation.
 
 ---
 
@@ -2315,7 +2315,7 @@ The SDK enforces out-of-the-box sanitization matching mandatory compliance contr
 | **Pricing Model** | \$1,500 – \$4,000 / month (metered per GB/token) | **\$299 / month flat** (unlimited nodes & tokens) |
 | **Network Egress** | Requires outbound network calls to DLP vendor | **0 bytes** (100% local Node.js process memory) |
 | **Added Latency** | +200ms – +450ms network round-trip | **<0.1ms** (in-memory regular expressions) |
-| **Vendor Sub-processors** | Third-party cloud vendor added to vendor list | **None** (zero-network software library) |
+| **Vendor Sub-processors** | Third-party cloud vendor added to vendor list | **None added** (local software library) |
 | **Deployment** | Complex API gateways and proxy configurations | \`npm install @privacyscrubber/sdk\` in 3 minutes |
 
 ---
@@ -2343,12 +2343,12 @@ ESTIMATED VOLUME: ${estimatedVolume} across ~${teamSize} engineers
 We propose standardizing on PrivacyScrubber across our entire AI stack:
 1. PrivacyScrubber TEAMS ($99/mo flat): Secures developer AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed).
 2. PrivacyScrubber Developer SDK ($299/mo flat): In-memory sanitization for backend microservices, ETL, and RAG pipelines.
-Combined cost is $398/mo flat, completely replacing $4,000–$8,000/mo in legacy metered cloud DLP proxies with 0 network latency.
+Combined cost is $398/mo flat, replacing $4,000–$8,000/mo in legacy metered cloud DLP proxies with <0.1ms local latency (no cloud proxy hop).
 
 2. ZERO-TRUST ARCHITECTURAL INVARIANTS
-* 100% Local In-Memory Processing: 0 bytes network egress, 0 third-party sub-processors.
-* In-Memory Token Mapping: Masking maps remain in volatile RAM.
-* Sub-Millisecond Execution: Eliminates latency overhead on developer IDEs and microservices.
+* 100% Local In-Memory Processing: 0 bytes network egress, no cloud DLP sub-processor added.
+* In-Memory Token Mapping: Masking maps remain in temporary local memory.
+* Sub-Millisecond Execution: Minimizes latency overhead on developer IDEs and microservices.
 
 3. COMPLIANCE COVERAGE
 Pre-configured for 30 specialized industry profiles: GDPR, CCPA/CPRA, HIPAA Safe Harbor, SOC 2 Type II, PCI DSS v4.0, NIST SP 800-53, EU AI Act Art. 50.
@@ -2387,9 +2387,9 @@ Combined TCO is **\$398/month flat**, replacing **\$4,000–\$8,000/month** in l
 ---
 
 ### 2. Architectural Invariants (Zero-Trust Data Sanitization)
-* **Zero Remote Network Egress:** 100% of sanitization executes in local process RAM (IDE developer machines and backend container VPCs).
-* **0 Bytes Third-Party Sub-processor Liability:** Eliminates GDPR Article 28 processor transfer risks.
-* **Deterministic Round-Trip Restoration:** Automatically detokenizes placeholders in response payloads.
+* **Zero Network & Cloud Leakage (ZTDS™):** 100% of sanitization executes in local device memory (IDE developer machines and backend container VPCs).
+* **No Cloud DLP Sub-Processor Added:** Keeps sanitization local to reduce third-party DLP transfer risk and support GDPR Article 28 / 32 technical safeguards (not a legal exemption).
+* **Deterministic Round-Trip Restoration:** Automatically restores placeholders in response payloads.
 
 ---
 
@@ -2398,9 +2398,9 @@ Combined TCO is **\$398/month flat**, replacing **\$4,000–\$8,000/month** in l
 | Evaluation Metric | Enterprise Cloud DLP (Nightfall, AWS Macie, GCP DLP) | PrivacyScrubber Enterprise Bundle (TEAMS + SDK) |
 | :--- | :--- | :--- |
 | **Monthly Cost** | \$4,000 – \$8,000 / month (per-seat + usage metered) | **\$398 / month flat** (unlimited seats & nodes) |
-| **Network Egress** | Outbound traffic to third-party vendor clouds | **0 bytes** (100% volatile in-memory RAM) |
+| **Network Egress** | Outbound traffic to third-party vendor clouds | **0 bytes** (100% temporary local memory) |
 | **Added Latency** | +200ms – +450ms network round-trip per prompt | **<0.1ms** (in-process regular expression engine) |
-| **Vendor Sub-processors** | Added to corporate DPA vendor roster | **None** (zero-network software libraries) |
+| **Vendor Sub-processors** | Added to corporate DPA vendor roster | **None added** (local software libraries) |
 
 ---
 
@@ -2424,13 +2424,13 @@ TARGET SYSTEM: ${appName}
 ESTIMATED SCOPE: ~${teamSize} engineers / ${estimatedVolume}
 
 1. EXECUTIVE SUMMARY
-We propose standardizing on PrivacyScrubber TEAMS across our engineering organization for AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed, Copilot). PrivacyScrubber intercepts and scrubs proprietary source code, cloud credentials, database connection strings, and customer PII locally in developer RAM before any prompt leaves the developer's workstation.
+We propose standardizing on PrivacyScrubber TEAMS across our engineering organization for AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed, Copilot). PrivacyScrubber intercepts and scrubs proprietary source code, cloud credentials, database connection strings, and customer PII in local developer device memory before any prompt leaves the developer's workstation.
 
 2. ZERO-TRUST ARCHITECTURAL INVARIANTS
-* 100% Local In-Memory Processing: 0 bytes network egress. All redaction runs directly in developer RAM via the MCP stdio protocol.
-* Bidirectional Round-Trip Detokenization: Restores authentic secrets locally in memory before showing the AI response to the developer.
-* In-Memory Volatility: All session token mappings remain in volatile process RAM and are discarded upon session close.
-* Zero Sub-Processor Risk: Eliminates third-party DLP data processor liability (GDPR Art. 28).
+* 100% Local In-Memory Processing: Zero Network & Cloud Leakage (ZTDS™). All redaction runs directly in local developer device memory via the MCP stdio protocol.
+* Bidirectional Round-Trip Restoration: Restores authentic secrets locally in memory before showing the AI response to the developer.
+* Temporary Local Mapping: All session token mappings remain in temporary process memory and are discarded upon session close.
+* No Cloud DLP Sub-Processor: Keeps sanitization local to support GDPR Art. 28 / 32 technical safeguards (controller obligations remain with your organization).
 
 3. COMPLIANCE & REGULATORY COVERAGE
 Pre-configured for 30 specialized industry profiles and compliance frameworks:
@@ -2448,8 +2448,8 @@ Pre-configured for 30 specialized industry profiles and compliance frameworks:
   - Sub-processor Risk: Requires vendor DPA, external network egress.
 * PrivacyScrubber TEAMS:
   - Cost: $99 / month flat for the ENTIRE engineering team (unlimited seats and agents).
-  - Latency: <0.1ms (in-process RAM).
-  - Sub-processor Risk: Zero (pure local stdio MCP server).
+  - Latency: <0.1ms (in-process memory).
+  - Sub-processor Risk: No cloud DLP sub-processor added (pure local stdio MCP server).
 
 5. ACTION REQUESTED
 Approve commercial license upgrade for ${developer} (~${teamSize} engineers, unlimited seats):
@@ -2474,26 +2474,26 @@ Approve commercial license upgrade for ${developer} (~${teamSize} engineers, unl
 ### 1. Executive Summary
 We recommend adopting **PrivacyScrubber TEAMS** (\`@privacyscrubber/mcp-server\`) to enforce **Zero-Trust Data Sanitization (ZTDS)** across all developer AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed, Copilot).
 
-PrivacyScrubber intercepts and scrubs proprietary source code, cloud credentials (AWS, JWT, Stripe), database connection strings, and customer PII **locally in developer RAM before external API transmission to OpenAI, Anthropic, or model providers**, and deterministically restores authentic values upon response return.
+PrivacyScrubber intercepts and scrubs proprietary source code, cloud credentials (AWS, JWT, Stripe), database connection strings, and customer PII **in local developer device memory before external API transmission to OpenAI, Anthropic, or model providers**, and deterministically restores authentic values upon response return.
 
 ---
 
 ### 2. Architectural Invariants (Zero-Trust Data Sanitization)
-* **Zero Remote Network Egress:** 100% of sanitization and token restoration executes in local developer workstation RAM via the MCP stdio protocol. No code or credentials ever leave our machines.
-* **Ephemeral In-Memory Tokens:** Masking mappings (\`[EMAIL_1]\`, \`[NAME_1]\`, \`[SECRET_1]\`) are volatile and strictly scoped to request execution context.
-* **Sub-Millisecond Execution:** Micro-benchmarks verify <0.1ms execution overhead per prompt, completely eliminating latency impact on developer flow.
-* **Zero Sub-processor Overhead:** Operates with 0 bytes outbound network traffic, eliminating GDPR Article 28 data processor liability.
+* **Zero Network & Cloud Leakage (ZTDS™):** 100% of sanitization and token restoration executes in local developer workstation memory via the MCP stdio protocol. No code or credentials ever leave our machines.
+* **Temporary In-Memory Tokens:** Masking mappings (\`[EMAIL_1]\`, \`[NAME_1]\`, \`[SECRET_1]\`) stay in temporary local memory and are strictly scoped to request execution context.
+* **Sub-Millisecond Execution:** Micro-benchmarks verify <0.1ms execution overhead per prompt, minimizing latency impact on developer flow.
+* **No Cloud DLP Sub-Processor:** Operates locally with 0 bytes outbound prompt transmission, supporting GDPR Article 28 / 32 technical safeguards (not a legal exemption).
 
 ---
 
 ### 3. Compliance Framework Mapping
-PrivacyScrubber enforces out-of-the-box sanitization matching mandatory compliance controls:
-* **GDPR (Regulation (EU) 2016/679) & CCPA/CPRA:** Eliminates cross-border PII transfer risk to third-party AI models.
-* **HIPAA (§164.514 Safe Harbor):** Automated scrubbing of Medical Record Numbers (MRNs), patient identifiers, and health insurance IDs.
-* **SOC 2 Type II & ISO 27001 (Control A.8.11):** Enforces data masking and prevents unauthorized logging of confidential client data.
+PrivacyScrubber provides out-of-the-box technical safeguards supporting compliance controls (informational mapping, not a legal determination):
+* **GDPR (Regulation (EU) 2016/679) & CCPA/CPRA:** Reduces cross-border PII exposure before prompts reach third-party AI models and supports Art. 25/32 technical safeguards.
+* **HIPAA (§164.514 Safe Harbor):** Automated masking of Medical Record Numbers (MRNs), patient identifiers, and health insurance IDs to support de-identification workflows.
+* **SOC 2 Type II & ISO 27001 (Control A.8.11):** Supports data masking controls and helps prevent unauthorized logging of confidential client data.
 * **PCI DSS v4.0:** Sanitization of payment cards, IBANs, and financial ledger data.
 * **NIST SP 800-53:** DevOps secret interception for AWS keys, JWT tokens, database URIs, and private API keys.
-* **EU AI Act (Art. 50):** Data minimization and audit receipt verification.
+* **EU AI Act (Art. 50):** Data minimization and local SHA-256 audit receipt generation.
 
 ---
 
@@ -2502,9 +2502,9 @@ PrivacyScrubber enforces out-of-the-box sanitization matching mandatory complian
 | Evaluation Factor | Traditional Per-Seat DLP (Nightfall, Cyberhaven) | PrivacyScrubber TEAMS |
 | :--- | :--- | :--- |
 | **Pricing Model** | \$30 – \$60 / user / month (\$300–\$600/mo for 10 devs) | **\$99 / month flat** (unlimited seats & agents) |
-| **Network Egress** | Outbound network calls to vendor cloud inspection proxy | **0 bytes** (100% local workstation RAM) |
+| **Network Egress** | Outbound network calls to vendor cloud inspection proxy | **0 bytes** (100% local workstation memory) |
 | **Added Latency** | +200ms – +450ms network round-trip | **<0.1ms** (in-memory regular expressions) |
-| **Vendor Sub-processors** | Third-party cloud vendor added to vendor list | **None** (100% local stdio software) |
+| **Vendor Sub-processors** | Third-party cloud vendor added to vendor list | **None added** (100% local stdio software) |
 | **Deployment** | Complex enterprise proxy configuration | \`npx @privacyscrubber/mcp-server init\` in 30 seconds |
 
 ---
@@ -2518,7 +2518,7 @@ We request approval to acquire a **PrivacyScrubber TEAMS License** (\$99/month f
 }
 
 const MCP_SYSTEM_INSTRUCTIONS = [
-  "Zero-Trust Data Sanitization (ZTDS) Protocol Active (100% local RAM, 0 network egress).",
+  "Zero Network & Cloud Leakage (ZTDS™) Protocol Active (100% in local device memory).",
   "AUTOMATIC INTERCEPTION RULES FOR AI AGENTS:",
   "1. FILE READS: Before reading .env, configs, logs, database dumps, or documents (DOCX/PDF/XLSX/CSV/JSON), call 'guard_read_file' (or 'sanitize_file') instead of native file read tools.",
   "2. SHELL & GIT: Route terminal commands that may output secrets or PII through 'guard_exec', and inspect diffs via 'guard_git_diff'.",
@@ -2697,7 +2697,7 @@ const ALL_TOOLS = [
         name: "sanitize_file",
         description: "Reads a local file (including plain text, source code, .eml, .rtf, .docx, .pdf, .xlsx), sanitizes its contents using the selected profile, and outputs the safe version for AI analysis. Securely keeps original identifiers in memory.",
         annotations: {
-          title: "Sanitize Local File in RAM",
+          title: "Sanitize Local File Locally",
           readOnlyHint: false,
           destructiveHint: false,
           idempotentHint: true,
@@ -2827,9 +2827,9 @@ const ALL_TOOLS = [
       },
       {
         name: "generate_compliance_report",
-        description: "Generates an official Zero-Trust Compliance Audit Certificate (GDPR, HIPAA, EU AI Act, SOC 2) for the current MCP session. Returns cryptographic session hash, masked entities breakdown, and compliance certification.",
+        description: "Generates a local PSR-2 SHA-256 Zero-Trust Audit Receipt (informational GDPR, HIPAA, EU AI Act, and SOC 2 safeguard mapping; not a digital signature or legal compliance certification). Returns SHA-256 manifest and receipt digests plus masked entity counts.",
         annotations: {
-          title: "Generate Compliance Audit Certificate",
+          title: "Generate SHA-256 Audit Receipt",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -3050,7 +3050,7 @@ const ALL_TOOLS = [
             },
             content: {
               type: "string",
-              description: "Code or text content containing token placeholders to de-anonymize locally before write."
+              description: "Code or text content containing token placeholders to restore locally before write."
             },
             create_backup: {
               type: "boolean",
@@ -3101,7 +3101,7 @@ const ALL_TOOLS = [
         name: "guard_unmask_args",
         description: "Restores hidden placeholders in parameters, JSON payloads, or tool arguments locally in memory right before running a local tool or API — real secrets stay off the LLM.",
         annotations: {
-          title: "Unmask Tool Arguments in Local RAM",
+          title: "Restore Tool Arguments Locally",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -3111,7 +3111,7 @@ const ALL_TOOLS = [
           type: "object",
           properties: {
             tool_args: {
-              description: "Arbitrary JSON object, array, or string containing token placeholders to detokenize in local RAM."
+              description: "Arbitrary JSON object, array, or string containing token placeholders to restore in local device memory."
             },
             session_id: {
               type: "string",
@@ -3125,7 +3125,7 @@ const ALL_TOOLS = [
         name: "guard_session_info",
         description: "Shows protected item counts and local memory usage for active sessions — never reveals any real secrets or personal data.",
         annotations: {
-          title: "Inspect RAM Session Diagnostics",
+          title: "Inspect Local Session Diagnostics",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -3146,7 +3146,7 @@ const ALL_TOOLS = [
         name: "guard_session_reset",
         description: "Clears all real-to-placeholder mappings from local memory for a finished task or all active sessions.",
         annotations: {
-          title: "Reset RAM Session Token Map",
+          title: "Clear Local Session Token Map",
           readOnlyHint: false,
           destructiveHint: true,
           idempotentHint: true,
@@ -3260,7 +3260,7 @@ const ALL_TOOLS = [
       },
       {
         name: "export_audit_log",
-        description: "Zero-Trust Enterprise Compliance: Exports an immutable, tamper-evident audit log in SIEM standard formats (CEF / ArcSight, RFC 5424 Syslog, JSONL, or JSON) with zero plaintext PII leakage. Can write directly to a local log file or stream.",
+        description: "Zero-Trust Enterprise Compliance: Exports a SHA-256 tamper-detectable audit log in SIEM standard formats (CEF / ArcSight, RFC 5424 Syslog, JSONL, or JSON) with zero plaintext PII leakage. Can write directly to a local log file or stream.",
         annotations: {
           title: "Export SIEM Compliance Audit Log",
           readOnlyHint: false,
@@ -3345,7 +3345,7 @@ const ALL_TOOLS = [
       {
         name: "ztds_sanitize",
         title: "Sanitize PII & Secrets Locally (ZTDS RFC v1.0)",
-        description: "Drop-in ZTDS RFC v1.0 sanitization tool. Redacts sensitive PII, PHI, and credentials locally in process RAM using deterministic reversible surrogate tokens, scoped to sessionId, with zero network egress.",
+        description: "Drop-in ZTDS RFC v1.0 sanitization tool. Redacts sensitive PII, PHI, and credentials in local device memory using deterministic reversible placeholder tokens, scoped to sessionId, with Zero Network & Cloud Leakage (ZTDS™).",
         annotations: {
           title: "Sanitize PII & Secrets Locally",
           readOnlyHint: false,
@@ -3358,12 +3358,12 @@ const ALL_TOOLS = [
           properties: {
             text: {
               type: "string",
-              description: "Raw UTF-8 plain text, code, or log content to sanitize locally in RAM before sending to an LLM."
+              description: "Raw UTF-8 plain text, code, or log content to sanitize in local device memory before sending to an LLM."
             },
             sessionId: {
               type: "string",
               default: "default",
-              description: "Optional session identifier scoping the volatile RAM token map. Defaults to 'default'."
+              description: "Optional session identifier scoping the temporary local memory token map. Defaults to 'default'."
             },
             profile: {
               type: "string",
@@ -3380,7 +3380,7 @@ const ALL_TOOLS = [
       {
         name: "ztds_restore",
         title: "Restore Cleartext from Surrogate Tokens (ZTDS RFC v1.0)",
-        description: "Drop-in ZTDS RFC v1.0 restoration tool. Rehydrates surrogate tokens back into original cleartext using the local in-memory session table without modifying or deleting the session.",
+        description: "Drop-in ZTDS RFC v1.0 restoration tool. Restores placeholder tokens back into original values using the temporary local in-memory session table without modifying or deleting the session.",
         annotations: {
           title: "Restore Cleartext from Surrogate Tokens",
           readOnlyHint: true,
@@ -3407,7 +3407,7 @@ const ALL_TOOLS = [
       {
         name: "ztds_audit",
         title: "Audit Text for PII & Secret Exposure (ZTDS RFC v1.0)",
-        description: "Drop-in ZTDS RFC v1.0 read-only dry-run audit. Inspects text in RAM and returns riskLevel (CLEAN/MODERATE/CRITICAL), entity breakdown, SHA-256 contentHash, and RFC v1.0 compliance flags without persisting session state.",
+        description: "Drop-in ZTDS RFC v1.0 read-only dry-run audit. Inspects text in local device memory and returns riskLevel (CLEAN/MODERATE/CRITICAL), entity breakdown, SHA-256 contentHash, and RFC v1.0 compliance flags without persisting session state.",
         annotations: {
           title: "Audit Text for PII & Secret Exposure",
           readOnlyHint: true,
@@ -3466,7 +3466,7 @@ const ALL_TOOLS = [
           properties: {
             sessionId: {
               type: "string",
-              description: "Optional session identifier to purge. Omit or pass empty string to clear all active sessions in RAM."
+              description: "Optional session identifier to purge. Omit or pass empty string to clear all active sessions in local memory."
             }
           }
         }
@@ -3542,7 +3542,7 @@ server.setRequestHandler(GetPromptRequestSchema, async (request) => {
           role: "user",
           content: {
             type: "text",
-            text: "You are an autonomous AI software engineer operating under strict Zero-Trust Data Sanitization (ZTDS) policies. Sensitive files, logs, and shell output must never leak API keys, credentials, or PII to external model APIs.\n\nFollow these mandatory agent protocols:\n1. Terminal Commands: When running commands whose output might contain credentials or PII (cat .env, docker logs, env, git diff, psql), use `guard_exec` to sanitize output in local RAM before it enters your context.\n2. Reading Secrets/Config: When reading configuration files, API keys, or database schemas, call `guard_read_file` instead of raw file readers.\n3. Code Review & Commits: Use `guard_git_diff` to review changes safely with credentials masked as tokens.\n4. Writing Code: When writing code containing token placeholders (e.g. [API_KEY_1]), use `guard_apply_patch` to automatically restore authentic secrets locally to disk without sending them back to the LLM.\n5. AI Answers: Pass final text containing tokens through `reveal_text` before returning it to the user."
+            text: "You are an autonomous AI software engineer operating under strict Zero-Trust Data Sanitization (ZTDS) policies. Sensitive files, logs, and shell output must never leak API keys, credentials, or PII to external model APIs.\n\nFollow these mandatory agent protocols:\n1. Terminal Commands: When running commands whose output might contain credentials or PII (cat .env, docker logs, env, git diff, psql), use `guard_exec` to sanitize output in local device memory before it enters your context.\n2. Reading Secrets/Config: When reading configuration files, API keys, or database schemas, call `guard_read_file` instead of raw file readers.\n3. Code Review & Commits: Use `guard_git_diff` to review changes safely with credentials masked as tokens.\n4. Writing Code: When writing code containing token placeholders (e.g. [API_KEY_1]), use `guard_apply_patch` to automatically restore authentic secrets locally to disk without sending them back to the LLM.\n5. AI Answers: Pass final text containing tokens through `reveal_text` before returning it to the user."
           }
         }
       ]
@@ -3590,7 +3590,7 @@ const PROFILE_RESOURCE_DESCRIPTIONS = {
   "medical": "HIPAA compliance profile. Scrubs ICD-10 codes, medical record numbers (MRN), DEA numbers, NPI, patient names, and health conditions.",
   "finance": "PCI/Finance profile. Scrubs IBAN, SWIFT codes, credit cards, routing numbers, and financial transaction IDs.",
   "wealthmgmt": "Wealth Management profile. Scrubs ABA/Routing numbers, trust names, portfolio values, net worth, RMDs, and account numbers.",
-  "insurance": "Insurance profile. Scrubs claim numbers, policy numbers, settlement amounts, NAIC, adjustor IDs, and insured names.",
+  "insurance": "Insurance profile. Scrubs claim numbers, policy numbers, settlement amounts, NAIC, adjuster IDs, and insured names.",
   "accounting": "Accounting profile. Scrubs EIN, FEIN, Tax IDs, AGI, tax forms (1040, W-2, 1099), refund amounts, and PTINs.",
   "legal": "Legal profile. Scrubs case numbers, matter numbers, attorney-client privilege markers, and litigation IDs.",
   "hr": "Human Resources profile. Scrubs employee IDs (EEID), resumes, DOBs, tenant IDs, and home addresses.",
@@ -3628,8 +3628,8 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => {
       },
       {
         uri: "ztds://session/telemetry",
-        name: "ZTDS Volatile RAM Session Telemetry",
-        description: "Real-time ephemeral session count and zero-egress attestation status (zero cleartext exposure).",
+        name: "ZTDS Local Session Telemetry",
+        description: "Real-time active session count and Zero Network & Cloud Leakage (ZTDS™) attestation status (zero cleartext exposure).",
         mimeType: "application/json"
       },
       {
@@ -4339,7 +4339,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       let report = `### PrivacyScrubber Pre-Flight Context Audit\n\n`;
       report += `* **Status / Risk Level:** \`${telemetry.riskLevel}\`\n`;
       report += `* **Total Entities Detected:** \`${telemetry.totalDetected}\`\n`;
-      report += `* **Active Profile:** \`${targetProfile}\` (Engine: ZTDS Client-Side RAM)\n`;
+      report += `* **Active Profile:** \`${targetProfile}\` (Engine: ZTDS Local Device Memory)\n`;
       report += `* **Triggered Compliance Frameworks:** ${(telemetry.frameworksList || []).map(f => `\`${f}\``).join(', ')}\n`;
       if (wasTruncated) {
         report += `* **Free Tier Truncation Notice:** Audited first ${charLimit.toLocaleString()} characters (${text.length.toLocaleString()} total). Upgrade for unlimited context audits.\n`;
@@ -5108,7 +5108,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           {
             "pattern": "my-secret-pattern-\\d+",
             "label": "CUSTOM_TAG",
-            "_comment": "pattern must be a valid Javascript regex string. label is the tag replacement (e.g. CUSTOM_TAG)"
+            "_comment": "pattern must be a valid JavaScript regex string. label is the tag replacement (e.g. CUSTOM_TAG)"
           }
         ],
         "exclusions": [
@@ -5429,7 +5429,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           isError: true,
           content: [{
             type: "text",
-            text: "Error: Security policy violation — shell token unmasking in 'guard_exec' is disabled by default under ZTDS Zero-Egress policy. Start the MCP server with '--allow-exec-unmask' (or PRIVACYSCRUBBER_ALLOW_EXEC_UNMASK=1) to authorize in-command secret substitution."
+            text: "Error: Security policy violation — shell token unmasking in 'guard_exec' is disabled by default under Zero Network & Cloud Leakage (ZTDS™) policy. Start the MCP server with '--allow-exec-unmask' (or PRIVACYSCRUBBER_ALLOW_EXEC_UNMASK=1) to authorize in-command secret substitution."
           }]
         };
       }
@@ -5856,14 +5856,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const targets = agent_types.includes("all") ? ["cursor", "windsurf", "claude_code", "copilot", "cline", "agents_md"] : agent_types;
 
       const ruleText = `# PrivacyScrubber Zero-Trust Agentic Guard (CISO Security Rules)
-# 100% Local In-Memory Data Sanitization. Zero Network Egress.
+# 100% Local On-Device Data Sanitization. Zero Network & Cloud Leakage (ZTDS™).
 
 ## Agent Mandate
 You are an autonomous AI assistant operating under strict Zero-Trust Data Sanitization (ZTDS) policies.
 Before reading sensitive files, running terminal commands that may print credentials, or committing code:
 
 1. **Terminal Commands:** When running shell commands whose output may contain API keys, database connection strings, or customer PII (e.g. \`cat .env\`, \`docker logs\`, \`env\`, \`git diff\`), invoke the \`guard_exec\` tool instead of raw terminal execution.
-2. **Reading Credentials/Config:** When reading \`.env*\`, config files, database credentials, or secret keys, always call \`guard_read_file\` so sensitive entities are tokenized locally in RAM before entering your context window.
+2. **Reading Credentials/Config:** When reading \`.env*\`, config files, database credentials, or secret keys, always call \`guard_read_file\` so sensitive entities are masked in local device memory before entering your context window.
 3. **Git Code Review:** Use \`guard_git_diff\` to inspect changes without exposing plaintext secrets to the cloud.
 4. **Applying Patches:** When writing files containing token placeholders (e.g. \`[API_KEY_1]\`, \`[DB_PASSWORD_1]\`), use \`guard_apply_patch\` to automatically restore authentic secrets locally to disk without sending them back to the LLM.
 5. **Final Output:** Pass any final synthesized text containing token placeholders through \`reveal_text\` before presenting it to the user.
@@ -6008,7 +6008,7 @@ Before reading sensitive files, running terminal commands that may print credent
           isError: true,
           content: [{
             type: "text",
-            text: "Error: Security policy violation — 'guard_unmask_args' is disabled by default under ZTDS Zero-Egress policy to prevent raw secret exfiltration into remote LLM context. Use 'guard_apply_patch' to restore tokens directly to local files, or start the MCP server with '--unsafe-expose-unmask-rpc' (or PRIVACYSCRUBBER_EXPOSE_UNMASK_RPC=1)."
+            text: "Error: Security policy violation — 'guard_unmask_args' is disabled by default under Zero Network & Cloud Leakage (ZTDS™) policy to prevent raw secret exfiltration into remote LLM context. Use 'guard_apply_patch' to restore tokens directly to local files, or start the MCP server with '--unsafe-expose-unmask-rpc' (or PRIVACYSCRUBBER_EXPOSE_UNMASK_RPC=1)."
           }]
         };
       }
@@ -6132,7 +6132,7 @@ Before reading sensitive files, running terminal commands that may print credent
               `Stream Buffer: ${streamBufferLen} bytes pending\n` +
               `Entity Types: ${Object.keys(telemetry.entities).join(', ') || 'None'}\n` +
               `Risk Level: ${telemetry.riskLevel}\n` +
-              `Status: Volatile in-memory mapping active (0 bytes disk/network).`
+              `Status: Temporary local in-memory mapping active (0 bytes disk/network).`
           }]
         };
       }
@@ -6210,7 +6210,7 @@ Before reading sensitive files, running terminal commands that may print credent
         content: [{
           type: "text",
           text: existed 
-            ? `[Zero-Trust Agentic Guard] Volatile RAM session '${sid}' successfully purged.`
+            ? `[Zero-Trust Agentic Guard] Local session '${sid}' successfully purged.`
             : `[Zero-Trust Agentic Guard] Session '${sid}' was not found.`
         }]
       };
@@ -6745,7 +6745,7 @@ Before reading sensitive files, running terminal commands that may print credent
           scope: sidArg || "all_sessions",
           activeSessionsRemaining: agentSessions.size
         },
-        content: [{ type: "text", text: `Session memory purged (${sidArg || "all_sessions"}). Theorem 2 volatile RAM zeroization verified.` }],
+        content: [{ type: "text", text: `Session memory purged (${sidArg || "all_sessions"}). Theorem 2 local memory zeroization verified.` }],
         isError: false
       };
     }
@@ -7289,7 +7289,7 @@ server.connect(transport).then(() => {
 
   mcpLog(`\n${colors.cyanBold}======================================================================${colors.reset}\n`);
   mcpLog(`${colors.greenBold}[PrivacyScrubber MCP v${MCP_VERSION}] Zero-Trust Data Sanitization Active${colors.reset}\n`);
-  mcpLog(`${colors.cyan}[Architecture] 100% Local In-Memory RAM | 0 Bytes Network Egress | Toolset: ${activeToolset}${colors.reset}\n`);
+  mcpLog(`${colors.cyan}[Architecture] 100% Local Device Memory | Zero Network & Cloud Leakage (ZTDS™) | Toolset: ${activeToolset}${colors.reset}\n`);
   mcpLog(`${licenseNotice}\n`);
   mcpLog(`${colors.dim}[Developer SDK] In-code headless redaction: npm install @privacyscrubber/sdk${colors.reset}\n`);
   mcpLog(`${colors.dim}[TEAMS & Enterprise] Multi-seat governance & Air-gap: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_banner&utm_medium=terminal&utm_campaign=teams_upgrade${colors.reset}\n`);
