@@ -6,23 +6,23 @@ For an in-depth breakdown of our architectural boundaries, threat model, reverse
 
 ---
 
-## 🔒 Security Posture & Guarantees
+## Security Posture & Guarantees
 
 The PrivacyScrubber MCP server operates under a strict **Zero-Trust Data Sanitization (ZTDS)** design:
-1. **100% Offline / Local Redaction:** All PII extraction, pattern matching, and tokenization logic run locally inside your system's Node.js runtime process memory (volatile RAM).
+1. **100% Offline / Local Redaction:** All PII extraction, pattern matching, and placeholder replacement run locally inside your system's Node.js process memory (cleared automatically on exit).
 2. **No Telemetry & No Remote Logs:** The server core contains zero network request code for telemetry, prompts transmission, or log collection.
-3. **Local Asymmetric License Validation:** Cryptographic key checks (for PRO/TEAMS licenses) are validated locally on-device using a signed RSA public key signature verification. No license verification calls are made to any remote databases.
-4. **Transparent Trust Boundaries:** See [SECURITY_MODEL.md](SECURITY_MODEL.md) for full operational constraints, de-tokenization risks, and host execution privilege models.
+3. **Local Asymmetric License Validation:** Cryptographic key checks (for PRO/TEAMS/SDK licenses) are validated locally on-device via offline Ed25519 and RSA cryptographic signature verification against embedded public keys. No license verification calls are made to any remote databases.
+4. **Transparent Trust Boundaries:** See [SECURITY_MODEL.md](SECURITY_MODEL.md) for full operational constraints, local value restoration risks, and host execution privilege models.
 
 ### Verification (Airplane Mode Test)
 You can verify the zero-network posture at any time:
 1. Disconnect your machine's internet access (Wi-Fi/Ethernet).
 2. Launch the MCP server locally using Cursor, Windsurf, or Claude Desktop.
-3. Execute file sanitization and detokenization. All tools remain 100% operational offline.
+3. Execute file sanitization and local value restoration. All tools remain 100% operational offline.
 
 ---
 
-## 🐛 Reporting a Vulnerability
+## Reporting a Vulnerability
 
 If you discover a potential security vulnerability (e.g. regex engine backtracking denial of service, memory leaks, or local file access overflows), please do not report it in the public GitHub Issues tracker. 
 

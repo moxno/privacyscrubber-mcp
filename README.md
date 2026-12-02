@@ -27,35 +27,35 @@
 [![TEAMS Plan](https://img.shields.io/badge/TEAMS-$99%2Fmo%20Flat-3b82f6.svg)](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_readme)
 [![GitHub Stars](https://img.shields.io/github/stars/moxno/privacyscrubber-mcp?style=social)](https://github.com/moxno/privacyscrubber-mcp)
 
-**Airplane-Mode-Verified Zero-Trust PII & Secrets Redaction MCP Server for Cursor, Windsurf, and Claude Desktop.**
-Locally scrubs PII, secrets, credentials, and custom regex rules from files and text contexts before they reach remote LLM providers to prevent API leaks and support technical risk minimization under GDPR Art. 32, HIPAA, and SOC 2 at the developer endpoint.
+**Local PII & Secrets Firewall MCP Server for Claude, Cursor, Windsurf, and AI IDEs.**
+Hides API keys, credentials, customer emails, and personal records on your device before prompts leave your machine, and restores real values locally when AI replies — supporting technical risk minimization under GDPR Art. 32, HIPAA, and SOC 2 with 0 bytes sent externally.
 
-> **Support Local Zero-Trust Engineering:** If PrivacyScrubber protects your API keys, source code, and developer credentials from model leaks, please **[Star this repository on GitHub](https://github.com/moxno/privacyscrubber-mcp)** or execute `gh repo star moxno/privacyscrubber-mcp`.
+> **Support Local Zero-Trust Engineering:** If PrivacyScrubber protects your API keys, source code, and customer records from AI leaks, **[Star this repository on GitHub](https://github.com/moxno/privacyscrubber-mcp)** or run `gh repo star moxno/privacyscrubber-mcp`.
 
-> **Direct Commercial Licensing & Production Infrastructure:**  
-> Looking to automate zero-trust PII redaction inside backend microservices, ETL pipelines, or LangChain/LlamaIndex agents?  
-> - **Free ($0):** Local-RAM General Profile (up to 15,000 chars) and all 30 specialized industry profiles (up to 5,000 chars trial) across Web App, Chrome Extension, and MCP Server. **[Try Free Live](https://privacyscrubber.com/?utm_source=mcp_readme)**
-> - **Developer SDK ($299/mo flat or $2,990/yr):** Unlimited internal backend nodes, zero network egress, <1ms in-memory latency. **[Subscribe to Developer SDK](https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_readme)** | **[Technical Specs](https://privacyscrubber.com/sdk/?utm_source=mcp_readme)**  
-> - **TEAMS ($99/mo flat):** Unlimited team seats across your entire domain with cryptographic P2P session handoff. **[Deploy TEAMS Plan](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_readme)**  
-> - **PRO ($15/mo or $110 Lifetime):** Single-seat unlimited throughput across all 30 vertical profiles. **[Get PRO License](https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_readme)**
+> **Plans & Production Infrastructure:**  
+> Need automated PII & secret hiding inside backend microservices, ETL pipelines, or LangChain/LlamaIndex agents?  
+> - **Free ($0):** General protection (up to 15,000 chars) and all 30 industry privacy profiles (5,000-char trial per request) across Web App, Chrome Extension, and MCP Server. **[Try Free Live](https://privacyscrubber.com/?utm_source=mcp_readme)**
+> - **Developer SDK ($299/mo flat or $2,990/yr):** Unlimited backend nodes, 0 external network calls, <1ms latency. **[Get Developer SDK](https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_readme)** | **[Technical Specs](https://privacyscrubber.com/sdk/?utm_source=mcp_readme)**  
+> - **TEAMS ($99/mo flat):** Unlimited team seats with shared custom rules and encrypted team unlock links. **[Deploy TEAMS Plan](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_readme)**  
+> - **PRO ($15/mo or $110 Lifetime):** Single-user unlimited text & all 30 industry privacy profiles. **[Get PRO License](https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_readme)**
 
 ---
 
-## 🔒 Zero-Trust Data Flow
+## How It Works (100% On Your Device)
 
-All sensitive parameters, identifiers, and variables are intercepted locally inside your machine's RAM. They are replaced by tokens (e.g. `[EMAIL_1]`) before being sent to the AI. Once the AI responds, the tokens are safely swapped back to original values in your local context.
+Sensitive values are replaced with safe placeholder tags (like `[EMAIL_1]` or `[API_KEY_1]`) in local memory before reaching the AI. When the AI responds, those tags are swapped back to your real values on your machine.
 
 ```text
-[Raw Input / Files] ──> [MCP sanitize_text] ──> [Masked Tokens] ──> [LLM API]
+[Raw Input / Files] ──> [MCP sanitize_text] ──> [Safe Tags Only] ──> [LLM API]
                                │                                       │
-                        (In-Memory Map)                             (Result)
+                        (Local Memory)                              (Reply)
                                │                                       │
-[Original Output] <─── [MCP reveal_text] <─────────────────────────────┘
+[Real Values Restored] <─ [MCP reveal_text] <──────────────────────────┘
 ```
 
 ---
 
-## 🚀 Installation
+## Installation
 
 ### 1. 1-Click Universal Auto-Installer (Recommended)
 Automatically detects installed AI IDEs on your machine and safely configures PrivacyScrubber without corrupting existing tools:
@@ -84,7 +84,7 @@ agy plugin install https://github.com/moxno/privacyscrubber-mcp
 ```
 
 - **Instant Zero-Config Startup:** Activates immediately with zero external network egress and zero mandatory API key prompts.
-- **Deterministic Credential Gate:** `PreToolUse` hooks block direct reads of `.env`, private keys, or credential dumps and route inspection safely through `guard_read_file` and `guard_exec` in local RAM.
+- **Deterministic Credential Gate:** `PreToolUse` hooks block direct reads of `.env`, private keys, or credential dumps and route inspection safely through `guard_read_file` and `guard_exec` in local process memory.
 - **Offline Commercial Activation (30 Industry Profiles):** Validate and store an offline Ed25519 PRO, TEAMS (`$99/mo`), or Developer SDK (`$299/mo`) key locally under mode `0600` (`${PLUGIN_DATA}/license.key` and `~/.privacyscrubber/license.key`):
 
 ```bash
@@ -128,7 +128,7 @@ import { wrapOpenAI } from '@privacyscrubber/sdk';
 // Transparently masks PII before sending to LLM and rehydrates responses:
 const openai = wrapOpenAI(new OpenAI({ apiKey: process.env.OPENAI_API_KEY }));
 
-// Outbound prompt is sanitized in local RAM before leaving your machine:
+// Outbound prompt is sanitized in local process memory before leaving your machine:
 // "Schedule a call with [NAME_1] at [EMAIL_1] regarding API key [AWS_KEY_1]."
 const completion = await openai.chat.completions.create({
   model: 'gpt-4o',
@@ -139,24 +139,24 @@ const completion = await openai.chat.completions.create({
 console.log(completion.choices[0].message.content);
 ```
 
-#### ⚡ Why @privacyscrubber/sdk vs Microsoft Presidio?
+#### Why @privacyscrubber/sdk vs Microsoft Presidio?
 
-Microsoft Presidio is the Python standard, but deploying it in a Node.js / TypeScript stack requires running heavy Python microservices, Docker containers, and 500MB+ spaCy NLP models with 35–120ms latency. `@privacyscrubber/sdk` runs **100% in-process with zero dependencies**:
+Microsoft Presidio requires Python microservices, Docker containers, and 500MB+ spaCy NLP models with 35–120ms latency. `@privacyscrubber/sdk` runs **100% in-process in Node.js/TypeScript with zero dependencies**:
 
 | Feature / Metric | `@privacyscrubber/sdk` | Microsoft Presidio | AWS Comprehend / Google Cloud DLP |
 | :--- | :--- | :--- | :--- |
 | **Runtime & Dependencies** | **0 dependencies (~150KB)** | Python + Docker + spaCy (~500MB) | Heavy Cloud SDKs |
-| **Execution Latency** | **Sub-millisecond in RAM (<1ms)** | 35–120ms HTTP/gRPC roundtrip | 180–400ms external cloud roundtrip |
+| **Execution Latency** | **Sub-millisecond in memory (<1ms)** | 35–120ms HTTP/gRPC roundtrip | 180–400ms external cloud roundtrip |
 | **Docker / Sidecar Needed** | **None (Pure in-process Node/WASM)** | Mandatory Docker container | VPC endpoints & IAM configurations |
 | **Network Egress** | **0 Bytes (100% Air-gapped)** | Local internal network hop | Full unencrypted payload to cloud |
-| **Data Loss & Reversibility** | **0 Loss (RAM-reversible via `restore()`)** | Manual token vault configuration | Irreversible masking / hashing |
+| **Data Loss & Reversibility** | **100% Reversible (`restore()` in memory)** | Manual token vault configuration | Irreversible masking / hashing |
 | **OpenAI / LangChain 1-Liner** | **Built-in (`wrapOpenAI`, `wrapAiStream`)** | Complex custom pipeline glue | Custom proxy architecture |
 | **DevOps Secrets Interception**| **Built-in (AWS, JWT, DB URIs, GitHub PAT)**| Custom regex recognizers needed | Cloud-specific classifiers |
 | **Streaming Rehydration** | **Built-in (`wrapAiStream`, `TransformStream`)**| Buffering / chunk split failures | Not supported in real-time streams |
 
-👉 [View @privacyscrubber/sdk on NPM](https://www.npmjs.com/package/@privacyscrubber/sdk) | Full documentation, Express middleware, LangChain transforms, and 30 compliance profiles.
+-> [View @privacyscrubber/sdk on NPM](https://www.npmjs.com/package/@privacyscrubber/sdk) | Full documentation, Express middleware, LangChain transforms, and 30 industry privacy profiles.
 
-#### 🤖 AI Orchestrator Recipes: LangChain, LlamaIndex, CrewAI & AutoGPT
+#### AI Orchestrator Recipes: LangChain, LlamaIndex, CrewAI & AutoGPT
 
 If you are building autonomous agents, RAG vector pipelines, or backend services rather than single-user IDE prompts, use `@privacyscrubber/sdk` to sanitize data in-memory:
 
@@ -173,7 +173,7 @@ const docTransformer = createDocumentTransformer({
 });
 const sanitizedDocs = await docTransformer.transformDocuments(rawDocs);
 
-// B. LCEL Runtime Chains: sanitize prompts and restore responses in local RAM
+// B. LCEL Runtime Chains: sanitize prompts and restore responses in local process memory
 const transform = createLangChainTransform({ defaultProfile: 'Dev' });
 const { scrubbedText, tokenMap } = transform.preprocess(
   "Deploying database with user admin and pwd postgresql://user:SecretPass123@db.internal:5432/prod"
@@ -239,14 +239,14 @@ const guardedTools = createGuardedTools(engine);
 > - **PrivacyScrubber TEAMS ($99/mo flat):** Unlimited team seats, centralized policy enforcement, encrypted session handoff. **[Deploy TEAMS Plan](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_readme)**  
 > - **Enterprise Air-Gapped License:** On-premise source code distribution, zero-network custom models. **[Contact Enterprise](https://privacyscrubber.com/enterprise?utm_source=mcp_readme)**
 
-#### 🛡️ Architecture & Security Deep-Dive (Zero-Trust vs Cloud DLP)
+#### Architecture & Security Deep-Dive (Zero-Trust vs Cloud DLP)
 
 When AI IDEs (Cursor, Claude Desktop, Windsurf) connect to model providers, developer credentials, database connection strings, and internal customer PII are at continuous risk of prompt exfiltration. The `@privacyscrubber/mcp-server` enforces four immutable architectural guarantees:
 
 1. **Stdio Air-Gapped Transport**:
    The MCP server communicates exclusively over local standard input/output (`stdio`) child processes spawned by your IDE. It opens **zero external listening ports** and initiates **zero remote network requests**.
-2. **Volatile RAM-Only Token Map**:
-   The mapping table between synthetic tokens (`[AWS_KEY_1]`, `[EMAIL_1]`) and raw cleartext is maintained exclusively in ephemeral node memory and is wiped the moment your IDE session closes.
+2. **Temporary In-Memory Placeholder Map**:
+   The mapping table between safe placeholders (`[AWS_KEY_1]`, `[EMAIL_1]`) and original values is kept strictly in temporary local process memory and is cleared the moment your IDE session closes.
 3. **Local ZTDS™ In-Memory Engine vs Cloud Proxy Overhead**:
    Unlike cloud DLP gateways (Nightfall, Skyflow) that add 200–400ms latency and transmit unencrypted code to third parties, `@privacyscrubber/mcp-server` runs locally in <2ms with zero data egress.
 4. **Permanent Standards & Academic Validation**:
@@ -257,7 +257,7 @@ When AI IDEs (Cursor, Claude Desktop, Windsurf) connect to model providers, deve
 
 ---
 
-## ⚙️ Client Integrations
+## Client Integrations
 
 ### Claude Desktop
 Add this to your Claude Desktop config file:
@@ -380,10 +380,12 @@ Add to your Zed configuration (`~/.config/zed/settings.json` or `%APPDATA%\Zed\s
 
 ---
 
-## 🛠️ Provided Tools & JSON-RPC Specifications
+## Provided Tools & JSON-RPC Specifications
+
+By default (`--toolset=agent`), the server exposes a compact 12-tool surface (`sanitize_text`, `reveal_text`, `sanitize_file`, `audit_context`, `check_status`, `guard_read_file`, `guard_exec`, `guard_git_diff`, `guard_apply_patch`, `guard_session_info`, `guard_session_reset`, `mark_false_positive`) to minimize LLM context overhead. Pass `--toolset=core|agent|ztds|full` (or set `PRIVACYSCRUBBER_TOOLSET=full`) to expose administrative utilities such as `create_agent_rules`, `generate_procurement_memo`, and `audit_directory_for_pii`.
 
 ### 1. `sanitize_text`
-Redacts PII, secrets, API keys, and credentials from a text block and populates the volatile local replacement mapping.
+Redacts PII, secrets, API keys, and credentials from a text block and populates the temporary local replacement mapping (cleared when the session closes).
 
 *   **Arguments:**
     *   `text` (string, required): The raw content or logs to sanitize.
@@ -414,7 +416,7 @@ Redacts PII, secrets, API keys, and credentials from a text block and populates 
     ```
 
 ### 2. `reveal_text`
-Detokenizes the AI response back to the original values locally.
+Restores the AI response placeholders back to the original values locally.
 
 *   **Arguments:**
     *   `text` (string, required): The response from the LLM containing tokenized placeholders.
@@ -444,13 +446,13 @@ Detokenizes the AI response back to the original values locally.
 
 ### 3. `sanitize_file`
 Reads a local file, extracts text, sanitizes it, and returns the redacted template for LLM analysis.
-*   **Supported Formats:** Plain text (source code, logs, CSV, JSON, markdown) and Microsoft Word (`.docx`) documents.
+*   **Supported Formats:** Plain text (source code, logs, CSV, JSON, markdown), email (`.eml`, `.rtf`), Microsoft Word (`.docx`), PDF (`.pdf`), and Excel spreadsheets (`.xlsx`, `.xls`).
 *   **Arguments:**
-    *   `filePath` (string, required): Absolute file path to read and sanitize.
+    *   `file_path` (string, required): Absolute file path to read and sanitize.
     *   `profile` (string, optional): The industry detection profile.
 
 ### 4. `guard_exec` (Command Execution Firewall)
-Safely executes terminal commands in an isolated child process, masking stdout/stderr PII, database credentials, and API keys in local RAM before passing them to the AI agent. Includes a CISO audit receipt in stderr.
+Safely executes terminal commands in an isolated child process, masking stdout/stderr PII, database credentials, and API keys in local process memory before passing them to the AI agent. Includes a CISO audit receipt in stderr.
 
 *   **Arguments:**
     *   `command` (string, required): The shell command to execute (e.g. `cat .env`, `docker logs web`, `git diff`).
@@ -459,7 +461,7 @@ Safely executes terminal commands in an isolated child process, masking stdout/s
     *   `timeout_ms` (number, optional): Timeout in ms (defaults to `15000`).
 
 ### 5. `guard_read_file` (Credential-Masking File Reader)
-Reads files (.env, configs, source code, database dumps) and tokenizes all passwords, JWTs, and PII in volatile memory, returning safe redacted content for AI reasoning.
+Reads files (.env, configs, source code, database dumps) and tokenizes all passwords, JWTs, and PII in temporary local memory, returning safe redacted content for AI reasoning.
 
 *   **Arguments:**
     *   `file_path` (string, required): Path to file.
@@ -467,7 +469,7 @@ Reads files (.env, configs, source code, database dumps) and tokenizes all passw
     *   `max_lines` (number, optional): Line cap for large files (defaults to `500`).
 
 ### 6. `guard_git_diff` (Pre-Commit & Diff Sanitizer)
-Inspects staged (`--cached`) or unstaged repository diffs, redacting any newly introduced secrets or PII in local RAM before AI code review or commit message generation.
+Inspects staged (`--cached`) or unstaged repository diffs, redacting any newly introduced secrets or PII in local process memory before AI code review or commit message generation.
 
 *   **Arguments:**
     *   `staged` (boolean, optional): If `true`, inspects staged changes (`git diff --cached`). Defaults to `false`.
@@ -475,7 +477,7 @@ Inspects staged (`--cached`) or unstaged repository diffs, redacting any newly i
     *   `profile` (string, optional): Detection profile (defaults to `Dev`).
 
 ### 7. `guard_apply_patch` (Safe Patch Applicator)
-Reverses token placeholders (`[API_KEY_1]`, `[SECRET_1]`) in AI-generated code or text by looking up the local RAM session map, creating a `.bak` backup, and writing authentic cleartext directly to disk. The remote LLM never sees real secrets.
+Reverses token placeholders (`[API_KEY_1]`, `[SECRET_1]`) in AI-generated code or text by looking up the local in-memory session table, creating a `.bak` backup, and writing authentic cleartext directly to disk. The remote LLM never sees real secrets.
 
 *   **Arguments:**
     *   `file_path` (string, required): Path to target file.
@@ -502,25 +504,17 @@ Returns a visual dashboard showing your current tier, session request count, act
     }
     ```
 *   **Response Example (Free Tier):**
-    ```
-    ╔══════════════════════════════════════════════════╗
-    ║       PrivacyScrubber MCP Server v2.5.5          ║
-    ╠══════════════════════════════════════════════════╣
-    ║  🔓 Tier: FREE                                   ║
-    ║  📊 Session requests: 5                          ║
-    ║  📁 Input size limit: 15k General / 5k Vertical  ║
-    ╠══════════════════════════════════════════════════╣
-    ║  🏷️  Profiles: 30 Specialized (5k trial)          ║
-    ║  📋 Custom rules: 🔒 Locked — requires PRO       ║
-    ╠══════════════════════════════════════════════════╣
-    ║  💳 Upgrade to PRO — $110 Lifetime               ║
-    ║     https://privacyscrubber.com/pricing/?utm_source=npm&utm_medium=readme&utm_campaign=mcp_server         ║
-    ╠══════════════════════════════════════════════════╣
-    ║  After purchase, add your key to MCP config:     ║
-    ║  "PRIVACYSCRUBBER_KEY": "<your-key-here>"        ║
-    ║  Full setup guide:                               ║
-    ║  https://privacyscrubber.com/pii-mcp/?utm_source=npm&utm_medium=readme&utm_campaign=mcp_server          ║
-    ╚══════════════════════════════════════════════════╝
+    ```text
+    PrivacyScrubber MCP Server v2.5.6
+    Toolset: agent
+    Tier: FREE
+    Session requests: 5 / 100
+    Input size limit: 15,000 chars (General) / 5,000 chars (Industry trial)
+    Profiles: All 30 profiles included (5,000-char industry trial; PRO unlocks unlimited)
+    Custom rules: None
+    Config file: Run create_default_config
+    Metrics: 0 calls | 0 tokens masked
+    RAM Heap: 42.1 MB / 68.4 MB (Heap)
     ```
 
 ### 10. `generate_procurement_memo` (CISO & DPO Procurement Hub)
@@ -528,9 +522,9 @@ Returns a visual dashboard showing your current tier, session request count, act
 Generates an institutional business case, regulatory risk breakdown, and procurement memo for CISO, DPO, and Legal sign-off. Computes deterministic ROI versus breach penalties and cloud DLP egress fees.
 
 *   **Arguments:**
-    *   `targetTier` (string, optional): Target plan (`"teams"` at $99/mo or `"sdk"` at $299/mo). Defaults to `"teams"`.
-    *   `teamSize` (number, optional): Estimated developer / analyst seat count (defaults to `10`).
-    *   `primaryFramework` (string, optional): Core compliance framework (`"gdpr"`, `"hipaa"`, `"soc2"`, or `"pci_dss"`). Defaults to `"gdpr"`.
+    *   `target_tier` (string, optional): Target plan (`"teams"` at $99/mo or `"sdk"` at $299/mo; `targetTier` alias also accepted). Defaults to `"teams"`.
+    *   `team_size` (number, optional): Estimated developer / analyst seat count (defaults to `10`; `teamSize` alias also accepted).
+    *   `estimated_volume` (string, optional): Estimated character volume (`"50M - 500M characters/month"`).
 *   **JSON-RPC Call Example:**
     ```json
     {
@@ -538,9 +532,8 @@ Generates an institutional business case, regulatory risk breakdown, and procure
       "params": {
         "name": "generate_procurement_memo",
         "arguments": {
-          "targetTier": "teams",
-          "teamSize": 15,
-          "primaryFramework": "gdpr"
+          "target_tier": "teams",
+          "team_size": 15
         }
       }
     }
@@ -549,7 +542,7 @@ Generates an institutional business case, regulatory risk breakdown, and procure
 
 ---
 
-## 🛡️ Standalone CLI: `ps-guard`
+## Standalone CLI: `ps-guard`
 
 PrivacyScrubber bundles `ps-guard` for Unix pipe, pre-commit, and agentic workflows:
 
@@ -560,7 +553,7 @@ cat .env | npx -y -p @privacyscrubber/mcp-server ps-guard --profile dev
 # Or install globally for direct command access:
 npm install -g @privacyscrubber/mcp-server
 
-# Pipe any output through RAM redaction
+# Pipe any output through local in-memory redaction
 cat .env | ps-guard --profile dev
 
 # Execute commands through the ZTDS safety wrapper
@@ -579,37 +572,37 @@ npx -y @privacyscrubber/mcp-server --hook
 
 ---
 
-## 🌐 Browser Extension & Web Client
+## Browser Extension & Web App
 
-Looking for real-time protection directly inside your web browser?
-*   **Chrome Extension:** Get the [PrivacyScrubber Chrome Extension](https://chromewebstore.google.com/detail/privacyscrubber-%E2%80%94-pii-red/pimoejgefeilajmmbpghifdmhdlkgjol) to sanitize prompts directly inside ChatGPT, Claude, and Gemini in real-time.
-*   **Web Sandbox:** Use the zero-server browser sanitization tools at [PrivacyScrubber Homepage](https://privacyscrubber.com/?utm_source=npm&utm_medium=readme&utm_campaign=mcp_server).
+Need the same protection directly inside browser AI chats?
+*   **Chrome Extension:** Get the [PrivacyScrubber Chrome Extension](https://chromewebstore.google.com/detail/privacyscrubber-%E2%80%94-pii-red/pimoejgefeilajmmbpghifdmhdlkgjol) to hide private info directly inside ChatGPT, Claude, Gemini, and 7 more AI platforms in real time.
+*   **Web App:** Use the zero-server browser workspace at [PrivacyScrubber Homepage](https://privacyscrubber.com/?utm_source=npm&utm_medium=readme&utm_campaign=mcp_server).
 
-## 📄 License & Commercial Upgrade
+## Plans & Commercial Upgrade
 
-By default, the server runs under the **Free Tier** (15,000 characters per request on the `General` PII profile and a 5,000-character trial quota per request across all 30 specialized industry profiles). To unlock unlimited throughput across all 30 specialized engineering, medical, legal, and financial PII profiles, as well as team-wide custom rules, you can purchase a commercial license.
+By default, the server runs on the **Free Tier** (up to 15,000 characters per request on `General`, plus a 5,000-character trial per request across all 30 industry privacy profiles). Upgrade to remove text limits, unlock custom word/regex rules, and share team policies.
 
-### Commercial Plan & Feature Comparison
+### Plan & Feature Comparison
 
-| Feature | Community Free | PRO Tier | TEAMS Tier | Developer SDK |
+| Feature | Free Tier | PRO | TEAMS | Developer SDK |
 | :--- | :--- | :--- | :--- | :--- |
-| **Execution Architecture** | Local Stdio RAM | Local Stdio RAM | Local Stdio RAM | In-Process Node/WASM |
-| **Volatile Tokenization** | Yes (RAM-only) | Yes (RAM-only) | Yes (RAM-only) | Yes (RAM-only) |
-| **Standard PII Masking** | Yes | Yes | Yes | Yes |
-| **Max Character Throughput** | 15,000 chars / call | Unlimited | Unlimited | Unlimited |
-| **30 Industry Profiles** | General Only (5k trial) | All 30 Profiles | All 30 Profiles | All 30 Profiles |
-| **Custom Regex Rules** | Locked | Unlimited | Unlimited | Unlimited |
-| **Team Rules Sync (GPO)** | No | No | Yes (Shared Link) | Yes (Configurable) |
-| **Microservice / RAG Export** | No | No | No | Yes (`@privacyscrubber/sdk`) |
-| **Subprocessor Liability** | 0 (Client-side) | 0 (Client-side) | 0 (Client-side) | 0 (In-Process Node/WASM) |
-| **Licensing Cost** | $0 | **$15/mo or $110 Lifetime** | **$99/mo Flat Rate** | **$299/mo or $2,990/yr** |
-| **Direct Activation** | Default included | [Acquire PRO](https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_readme) | [Deploy TEAMS](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_readme) | [Subscribe SDK](https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_readme) |
+| **Execution Architecture** | Local Stdio Memory | Local Stdio Memory | Local Stdio Memory | In-Process Node/WASM |
+| **Reversible Tagging** | Yes (local memory) | Yes (local memory) | Yes (local memory) | Yes (local memory) |
+| **Standard PII Hiding** | Yes | Yes | Yes | Yes |
+| **Max Text Length** | 15,000 chars / call | Unlimited | Unlimited | Unlimited |
+| **30 Industry Profiles** | 5k trial per check | All 30 Unlimited | All 30 Unlimited | All 30 Unlimited |
+| **Custom Words & Rules** | Locked | Unlimited | Unlimited | Unlimited |
+| **Team Password & Rules Sync** | No | No | Yes (Shared Link) | Yes (Configurable) |
+| **Backend / RAG Integration** | No | No | No | Yes (`@privacyscrubber/sdk`) |
+| **Third-Party Subprocessors** | 0 (On your device) | 0 (On your device) | 0 (On your device) | 0 (In-Process Node/WASM) |
+| **Pricing** | $0 | **$15/mo or $110 Lifetime** | **$99/mo Flat Rate** | **$299/mo or $2,990/yr** |
+| **Get Started** | Included by default | [Get PRO](https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_readme) | [Deploy TEAMS](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_readme) | [Subscribe SDK](https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_readme) |
 
-👉 **[Acquire a Commercial License Key at privacyscrubber.com/pricing](https://privacyscrubber.com/pricing/?utm_source=npm&utm_medium=readme&utm_campaign=mcp_server)**
+-> **[Get a Commercial License Key at privacyscrubber.com/pricing](https://privacyscrubber.com/pricing/?utm_source=npm&utm_medium=readme&utm_campaign=mcp_server)**
 
 ---
 
-## 🔐 After Purchase: Activate PRO in Your MCP Client
+## After Purchase: Activate Your Key in Your AI Client
 
 After purchasing a PRO license at [privacyscrubber.com/pricing](https://privacyscrubber.com/pricing/?utm_source=npm&utm_medium=readme&utm_campaign=mcp_server), you will receive a license key. Add it to your MCP client config as an environment variable: `PRIVACYSCRUBBER_KEY`.
 
@@ -635,7 +628,7 @@ Restart Claude Desktop after saving.
 
 ### Cursor
 
-1. Go to **Settings → Features → MCP Servers**.
+1. Go to **Settings &rarr; Features &rarr; MCP Servers**.
 2. Find `privacyscrubber` and click **Edit**.
 3. Add the environment variable: `PRIVACYSCRUBBER_KEY=YOUR_LICENSE_KEY_HERE`.
 4. Restart Cursor.
@@ -674,24 +667,24 @@ Use the check_status tool from PrivacyScrubber MCP
 
 ---
 
-## 🔗 Ecosystem & Production Architecture Guides
+## Ecosystem & Production Architecture Guides
 
-- 🌐 **Web App**: [https://privacyscrubber.com](https://privacyscrubber.com)
-- 📦 **Node.js / TypeScript SDK**: [@privacyscrubber/sdk](https://privacyscrubber.com/sdk/) ([npm](https://www.npmjs.com/package/@privacyscrubber/sdk))
-- 🧩 **Chrome Extension**: [Chrome Web Store](https://chromewebstore.google.com/detail/privacyscrubber-%E2%80%94-zero-tr/pimoejgefeilajmmbpghifdmhdlkgjol)
-- 🛡️ **RAG & Vector Databases**: [Sanitizing PII Before Vector DB Ingestion (Pinecone, Chroma, Qdrant)](https://privacyscrubber.com/solutions/dev/rag-vector-database-pii-masking/)
-- 🤖 **LangChain & LlamaIndex**: [In-Memory PII Middleware for AI Agent Pipelines](https://privacyscrubber.com/solutions/agents/langchain-llamaindex-pii-anonymizer/)
-- ⚡ **AWS Comprehend Alternative**: [In-Memory Redaction Without Egress or Cloud Overhead](https://privacyscrubber.com/solutions/dev/aws-comprehend-pii-alternative/)
+- **Web App**: [https://privacyscrubber.com](https://privacyscrubber.com)
+- **Node.js / TypeScript SDK**: [@privacyscrubber/sdk](https://privacyscrubber.com/sdk/) ([npm](https://www.npmjs.com/package/@privacyscrubber/sdk))
+- **Chrome Extension**: [Chrome Web Store](https://chromewebstore.google.com/detail/privacyscrubber-%E2%80%94-zero-tr/pimoejgefeilajmmbpghifdmhdlkgjol)
+- **RAG & Vector Databases**: [Sanitizing PII Before Vector DB Ingestion (Pinecone, Chroma, Qdrant)](https://privacyscrubber.com/solutions/dev/rag-vector-database-pii-masking/)
+- **LangChain & LlamaIndex**: [In-Memory PII Middleware for AI Agent Pipelines](https://privacyscrubber.com/solutions/agents/langchain-llamaindex-pii-anonymizer/)
+- **AWS Comprehend Alternative**: [In-Memory Redaction Without Egress or Cloud Overhead](https://privacyscrubber.com/solutions/dev/aws-comprehend-pii-alternative/)
 
 ---
 
-## 📚 Academic Foundations & Regulatory Verification
+## Academic Foundations & Regulatory Verification
 
 PrivacyScrubber and the Zero-Trust Data Sanitization (ZTDS) protocol are backed by published scientific, clinical, and legal treatises:
 
 | Repository / Archive | DOI / Identifier | Focus Area | Regulatory & Compliance Scope |
 |---|---|---|---|
-| **IETF Specification** | [`draft-sibiryakov-ztds-protocol`](https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/) | The ZTDS Protocol for Frontier AI Ingestion (Internet-Draft) | Global AI Privacy, Zero-Egress Architecture |
+| **IETF Specification** | [`draft-sibiryakov-ztds-protocol`](https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/) | The ZTDS Protocol for Frontier AI Ingestion (Internet-Draft) | Global AI Privacy, Zero Network & Cloud Leakage (ZTDS™) Architecture |
 | **Zenodo / CERN** | [`10.5281/zenodo.22058770`](https://zenodo.org/records/22058770) | Zero-Trust Data Sanitization (ZTDS) Protocol Foundation | Cross-Border AI Privacy, ISO 27001 A.8.11 |
 | **OSF (Center for Open Science)** | [`10.17605/OSF.IO/5BYJF`](https://osf.io/5byjf/) | Empirical Latency Benchmark & Memory Profiling (<2ms RAM) | Performance vs Cloud DLP Proxies |
 | **SSRN / Elsevier** | [`SSRN ID: 7335581`](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7335581) | Enterprise Generative AI Governance | EU AI Act, UK GDPR, US State Privacy |
@@ -712,13 +705,13 @@ PrivacyScrubber and the Zero-Trust Data Sanitization (ZTDS) protocol are backed 
 
 ---
 
-## 📄 License
+## License
 
 Dual Community & Commercial License — Copyright (c) 2026 [Ilya Sibiryakov](https://privacyscrubber.com) (BrandMeWeb). All Rights Reserved. Free for personal/local IDE evaluation under published quotas; commercial organization deployment, 30 specialized industry profiles, reverse-engineering, and competing redistribution are governed by [LICENSE](./LICENSE).
 
 ---
 
-## ⚖️ Intellectual Property & Patent Disclosures
+## Intellectual Property & Patent Disclosures
 
 The Zero-Trust Data Sanitization (ZTDS) architecture, in-memory deterministic tokenization, cryptographic session handoff, and stdio execution methods implemented in this package are proprietary technology of Ilya Sibiryakov (BrandMeWeb) and are protected under **Patent Pending** status:
 
@@ -728,7 +721,7 @@ The Zero-Trust Data Sanitization (ZTDS) architecture, in-memory deterministic to
 - **Official Title:** *SYSTEM AND METHOD FOR CLIENT-SIDE ZERO-TRUST DATA SANITIZATION AND CRYPTOGRAPHIC SESSION HANDOFF IN ARTIFICIAL INTELLIGENCE WORKFLOWS*
 - **Patent Disclosures Hub:** [privacyscrubber.com/patents/](https://privacyscrubber.com/patents/) (formal verification via counsel NDA).
 
-### 🌐 Internet Engineering Task Force (IETF) Specification
+### Internet Engineering Task Force (IETF) Specification
 - **Specification Title:** *The Zero-Trust Data Sanitization (ZTDS) Protocol for Frontier Artificial Intelligence Ingestion*
 - **Document Category:** IETF Internet-Draft (Individual Submission)
 - **IETF Datatracker:** [https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/](https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/)

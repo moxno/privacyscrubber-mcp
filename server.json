@@ -2,18 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.moxno/privacyscrubber-mcp",
   "title": "PrivacyScrubber PII Masking MCP",
-  "description": "Zero-Trust PII and secrets sanitizer for Cursor, Claude, and AI agents. 100% in-memory.",
+  "description": "Local PII & secrets firewall for Claude, Cursor, Windsurf, and AI agents. Hides keys and customer data in memory and restores real values locally.",
   "websiteUrl": "https://privacyscrubber.com/pii-mcp/?utm_source=mcp_registry&utm_medium=server_json&utm_campaign=mcp_docs",
   "repository": {
     "url": "https://github.com/moxno/privacyscrubber-mcp",
     "source": "github"
   },
-  "version": "2.5.5",
+  "version": "2.5.6",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@privacyscrubber/mcp-server",
-      "version": "2.5.5",
+      "version": "2.5.6",
       "registryBaseUrl": "https://registry.npmjs.org",
       "runtimeHint": "npx",
       "transport": {
@@ -22,7 +22,7 @@
       "environmentVariables": [
         {
           "name": "PRIVACYSCRUBBER_KEY",
-          "description": "Optional PRO or TEAMS license key to unlock specialized detection profiles.",
+          "description": "Optional PRO, TEAMS, or Developer SDK license key to unlock all 30 industry privacy profiles and unlimited throughput.",
           "isRequired": false,
           "format": "string",
           "isSecret": true
@@ -32,7 +32,7 @@
     {
       "registryType": "pypi",
       "identifier": "privacyscrubber-mcp",
-      "version": "2.5.5",
+      "version": "2.5.6",
       "registryBaseUrl": "https://pypi.org",
       "runtimeHint": "uvx",
       "transport": {
@@ -41,7 +41,7 @@
       "environmentVariables": [
         {
           "name": "PRIVACYSCRUBBER_KEY",
-          "description": "Optional PRO or TEAMS license key to unlock specialized detection profiles.",
+          "description": "Optional PRO, TEAMS, or Developer SDK license key to unlock all 30 industry privacy profiles and unlimited throughput.",
           "isRequired": false,
           "format": "string",
           "isSecret": true

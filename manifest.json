@@ -1,8 +1,8 @@
 {
   "manifest_version": "0.3",
   "name": "privacyscrubber/pii-masking-mcp",
-  "version": "2.5.5",
-  "description": "Airplane-Mode-Verified Zero-Trust PII & Secrets Redaction MCP Server for Cursor, Windsurf, and Claude Desktop. Prevent API leaks and reduce GDPR/HIPAA/SOC 2 risk locally.",
+  "version": "2.5.6",
+  "description": "Local PII & secrets firewall MCP server for Claude, Cursor, Windsurf, and AI agents. Hide API keys and customer data on your device before prompts leave your machine and restore real values locally.",
   "author": {
     "name": "PrivacyScrubber",
     "email": "support@privacyscrubber.com"
@@ -23,136 +23,140 @@
   "tools": [
     {
       "name": "sanitize_text",
-      "description": "STEP 1: Call this first. Locally scrubs PII, secrets, and credentials from code, logs, or text. Replaces them with safe placeholders (e.g., [EMAIL_1], [API_KEY_1]). Keep your data secure before passing it to any LLM."
+      "description": "STEP 1: Call this first before sending user text, code, or logs to an LLM. Hides PII, API keys, and secrets on your device with safe tags like [EMAIL_1] and [API_KEY_1], keeping originals in local memory."
     },
     {
       "name": "reveal_text",
-      "description": "STEP 3: Call this last. Restores masked tokens back with original private data from the local volatile RAM-only session map."
+      "description": "STEP 3: Call this last to replace placeholder tags (like [EMAIL_1]) back with the real values from your local memory before showing the final answer to the user."
     },
     {
       "name": "stream_reveal_text",
-      "description": "STEP 3 (Streaming): Real-time streaming token detokenizer for LLM Server-Sent Events (SSE) and stdio chunk pipelines."
+      "description": "STEP 3 (Streaming): Restores split placeholder tags (like '[EM' + 'AIL_1]') across live streaming LLM chunks on your device without corrupting output. Pass flush: true on the final chunk."
     },
     {
       "name": "audit_context",
-      "description": "STEP 0 (Pre-Flight): Non-destructive security inspection of raw prompts or document chunks before sending to LLMs. Evaluates PII, secrets, risk severity, and triggered regulatory frameworks."
+      "description": "STEP 0 (Pre-Flight Check): Scans text, prompts, or code for hidden PII and leaked keys without changing the text. Reports risk severity and triggered compliance frameworks."
     },
     {
       "name": "sanitize_file",
-      "description": "Reads a local file, sanitizes its contents using the selected profile, and outputs the safe version for AI analysis. Securely keeps original identifiers in memory."
+      "description": "Reads a local file and replaces personal info and secrets with safe placeholder tags so AI can analyze it without seeing private data. Keeps real values in local memory."
     },
     {
       "name": "audit_directory_for_pii",
-      "description": "Scans a local directory for leaks of secrets, keys, and PII. Returns a structured security summary report."
+      "description": "Scans a local folder for exposed API keys, passwords, and personal data, returning a clear summary of what was found."
     },
     {
       "name": "redact_file",
-      "description": "In-place redaction of a local file. Replaces PII and secrets with tokens and saves the file with an optional safety backup."
+      "description": "Permanently replaces personal details and secrets inside a local file with safe tags and writes the cleaned file to disk (creates a .bak safety backup by default)."
     },
     {
       "name": "create_default_config",
-      "description": "Creates a default privacyscrubber.json configuration file in current working directory."
+      "description": "Creates a starter privacyscrubber.json settings file in your project folder for custom words, patterns, and allowed exceptions."
     },
     {
       "name": "generate_compliance_report",
-      "description": "Generates an official Zero-Trust Compliance Audit Certificate (GDPR, HIPAA, EU AI Act, SOC 2) for the current MCP session."
+      "description": "Creates a local Zero-Trust Compliance Audit Certificate (GDPR, HIPAA, EU AI Act, SOC 2) with cryptographic hashes and masked-item counts for the current session."
     },
     {
       "name": "export_audit_log",
-      "description": "Exports an immutable, tamper-evident audit log in SIEM standard formats (CEF, Syslog, JSONL) with zero plaintext PII leakage."
+      "description": "Exports a tamper-evident audit log in CEF, Syslog, JSONL, or JSON format for your security dashboard — contains zero private text."
     },
     {
       "name": "mark_false_positive",
-      "description": "Marks a previously detected token as a false positive, excluding it from future masking in the active session."
+      "description": "Keep a specific word or value visible: marks a hidden tag so that its original value is excluded and stays unhidden for the rest of this session."
     },
     {
       "name": "check_status",
-      "description": "Returns current PrivacyScrubber MCP tier, session usage, available profiles, and PRO upgrade instructions."
+      "description": "Shows your current PrivacyScrubber MCP plan (Free/PRO/TEAMS), remaining daily requests, active profiles, and how to unlock unlimited use."
     },
     {
       "name": "guard_exec",
-      "description": "Zero-Trust Agentic Guard: Safely executes a shell/terminal command locally in isolated process, sanitizing stdout/stderr in volatile RAM before sending to LLM."
+      "description": "Runs a local shell command safely and hides any printed secrets, database URLs, or personal info on your device before the AI sees the terminal output."
     },
     {
       "name": "guard_read_file",
-      "description": "Zero-Trust Agentic Guard: Reads a sensitive local file (.env, config, source code) and sanitizes credentials and PII in volatile RAM."
+      "description": "Safely reads sensitive files (.env, configs, source code, PDF, DOCX, XLSX) and hides all keys and personal info in local memory before returning the content to the AI."
     },
     {
       "name": "guard_git_diff",
-      "description": "Zero-Trust Agentic Guard: Inspects unstaged or staged git diffs locally, sanitizing credentials and PII in RAM for safe AI commit generation or review."
+      "description": "Inspects staged or unstaged git changes locally and hides any new secrets or personal data before the AI reviews the diff or writes commit messages."
     },
     {
       "name": "guard_apply_patch",
-      "description": "Zero-Trust Agentic Guard: Reverses token placeholders in AI code, restoring authentic values from RAM directly to the target file on disk."
+      "description": "Replaces safe placeholders in AI-written code or text back with real secret values on your device and saves directly to disk — the remote AI never learns the real values."
     },
     {
       "name": "guard_unmask_args",
-      "description": "Zero-Trust Agentic Guard: Detokenizes parameters, JSON objects, or arguments in local RAM before dispatching to local tools or APIs."
+      "description": "Restores hidden placeholders inside parameters or JSON payloads in local memory right before calling a local tool or API."
     },
     {
       "name": "guard_session_info",
-      "description": "Zero-Trust Agentic Guard: Returns diagnostic metrics on active in-memory sessions and memory footprint with zero plaintext leakage."
+      "description": "Shows how many items are currently protected in local memory and memory usage for your active session — never reveals raw values."
     },
     {
       "name": "guard_session_reset",
-      "description": "Zero-Trust Agentic Guard: Explicitly purges the in-memory token map for a specific session_id or all sessions upon task completion."
+      "description": "Clears all saved real-to-placeholder mappings from local memory when you finish a task."
     },
     {
       "name": "guard_rag_chunk",
-      "description": "Zero-Trust Agentic Guard: Sanitizes document chunks before sending to embedding models or vector databases (Chroma, Pinecone, Qdrant)."
+      "description": "Hides personal data and keys across document chunks before indexing them into vector databases or embedding models, keeping real values in local memory."
     },
     {
       "name": "guard_rag_restore",
-      "description": "Zero-Trust Agentic Guard: Re-hydrates retrieved vector search results by restoring token placeholders with authentic data from RAM."
+      "description": "Restores original details inside retrieved RAG search chunks from local memory before presenting the answer."
     },
     {
       "name": "create_agent_rules",
-      "description": "Zero-Trust Agentic Guard: Scaffolds CISO-grade AI Agent Rules in workspace (.cursorrules, .windsurfrules, CLAUDE.md, copilot-instructions.md)."
+      "description": "Adds automatic AI safety rules (.cursorrules, CLAUDE.md, AGENTS.md, etc.) so coding agents use PrivacyScrubber Guard tools before reading secrets."
     },
     {
       "name": "generate_procurement_memo",
-      "description": "Zero-Trust Enterprise Procurement: Generates an executive-ready Procurement & ROI Memorandum for CISOs, DPOs, and VP of Engineering."
+      "description": "Generates a 1-page executive ROI & compliance memo comparing Cloud DLP vs PrivacyScrubber TEAMS ($99/mo flat) or Developer SDK ($299/mo flat) for CISO/DPO approval."
     },
     {
       "name": "ztds_sanitize",
-      "description": "ZTDS RFC v1.0 Conformance Alias: Sanitizes text in local volatile RAM with deterministic [TYPE_N] surrogate tokens."
+      "description": "ZTDS RFC v1.0 tool: Hides PII, PHI, and secrets in local memory using deterministic reversible tags scoped to sessionId with zero network calls."
     },
     {
       "name": "ztds_restore",
-      "description": "ZTDS RFC v1.0 Conformance Alias: Restores [TYPE_N] surrogate tokens from the volatile in-memory session map."
+      "description": "ZTDS RFC v1.0 tool: Restores reversible tags back into real values from the local in-memory session table."
     },
     {
       "name": "ztds_audit",
-      "description": "ZTDS RFC v1.0 Conformance Alias: Audits text, files, or directories locally for PII and secrets and produces SHA-256 compliance telemetry."
+      "description": "ZTDS RFC v1.0 tool: Scans text locally without storing state and returns risk severity, item counts, and SHA-256 content hash."
     },
     {
       "name": "ztds_info",
-      "description": "ZTDS RFC v1.0 Conformance Alias: Returns session diagnostics, license status, and volatile memory metrics."
+      "description": "ZTDS RFC v1.0 tool: Returns local session metrics, active plan tier, and memory footprint."
     },
     {
       "name": "ztds_reset_session",
-      "description": "ZTDS RFC v1.0 Conformance Alias: Zeroizes active volatile in-memory surrogate maps."
+      "description": "ZTDS RFC v1.0 tool: Clears active in-memory session mappings immediately."
     }
   ],
   "prompts": [
     {
       "name": "secure_ai_workflow",
-      "description": "Zero-Trust Data Sanitization workflow instruction to automatically scrub PII before processing data."
+      "description": "Step-by-step guardrail instructions to hide private details before AI sees them and restore them locally at the end."
     },
     {
       "name": "safe_redaction_workflow",
-      "description": "Instructions for using the redact_file tool safely with QA checks."
+      "description": "Step-by-step instructions for permanently redacting sensitive files safely with dry-run verification."
     },
     {
       "name": "agentic_guard_instructions",
-      "description": "Zero-Trust Agentic Guard instructions for autonomous AI agents (Cursor, Windsurf, Claude Code)."
+      "description": "Zero-Trust instructions for AI coding agents (Cursor, Windsurf, Claude Code) to keep secrets out of prompts."
+    },
+    {
+      "name": "ztds_guard",
+      "description": "Activates the ZTDS Zero-Trust Data Sanitization guardrail for Antigravity, Claude, or Cursor."
     }
   ],
   "user_config": {
     "PRIVACYSCRUBBER_KEY": {
       "type": "string",
       "title": "PrivacyScrubber License Key",
-      "description": "Optional PRO or TEAMS license key. Leave blank to use the Free tier."
+      "description": "Optional PRO, TEAMS, or Developer SDK license key. Leave blank to start on the Free tier."
     }
   }
 }

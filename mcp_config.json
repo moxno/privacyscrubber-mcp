@@ -5,9 +5,6 @@
       "args": [
         "${PLUGIN_ROOT}/scripts/antigravity-mcp-server.cjs"
       ],
-      "env": {
-        "ZTDS_GUARD_LOCAL": "1"
-      },
       "tools": {
         "sanitize_text": { "eager": true },
         "reveal_text": { "eager": true },

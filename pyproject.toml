@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "privacyscrubber-mcp"
-version = "2.5.5"
-description = "Airplane-Mode-Verified Zero-Trust PII & Secrets Redaction MCP Server for Cursor, Windsurf, and Claude Desktop"
+version = "2.5.6"
+description = "Local PII & secrets firewall MCP Server for Claude, Cursor, and Windsurf. Hides keys and personal details on your device and restores them locally."
 readme = "README.md"
 authors = [
     { name = "Ilya Sibiryakov", email = "ilya@brandmeweb.com" }

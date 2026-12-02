@@ -1,13 +1,13 @@
 {
   "serverInfo": {
     "name": "privacyscrubber/pii-masking-mcp",
-    "version": "2.5.5",
+    "version": "2.5.6",
     "websiteUrl": "https://privacyscrubber.com/pii-mcp/",
     "standardSpecificationUrl": "https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/",
     "standardDraft": "draft-sibiryakov-ztds-protocol-02",
     "toolCount": 28,
-    "conformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-WEB-D02DC6",
-    "mcpConformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-MCP-B28CE2",
+    "conformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-WEB-D0EA62",
+    "mcpConformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-MCP--D69F04",
     "pricing": {
       "free": "$0 (15,000 chars General / 5,000 chars across 30 Specialized Profiles)",
       "pro": "$15/mo or $110 Lifetime",
@@ -28,7 +28,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -51,7 +51,7 @@
     },
     {
       "name": "sanitize_text",
-      "description": "STEP 1: Call this first. You MUST NOT process raw user data before calling this. Locally scrubs PII, secrets, and credentials (like API keys, passwords, emails, phones, names) from code, logs, or text. Replaces them with safe placeholders (e.g., [EMAIL_1], [API_KEY_1]). Keep your data secure before passing it to any LLM. Supports General and all 30 specialized industry profiles in RAM session map. (For in-code backend services or RAG vector pipelines outside of MCP, use '@privacyscrubber/sdk': npm i @privacyscrubber/sdk)",
+      "description": "STEP 1: Call this first. You MUST NOT process raw user data before calling this. Locally scrubs PII, secrets, and credentials (like API keys, passwords, emails, phones, names) from code, logs, or text. Replaces them with safe placeholders (e.g., [EMAIL_1], [API_KEY_1]). Keep your data secure before passing it to any LLM. Supports all 30 industry profiles (General + 29 specialized) in local device memory (cleared when the session closes). (For in-code backend services or RAG vector pipelines outside of MCP, use '@privacyscrubber/sdk': npm i @privacyscrubber/sdk)",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -61,7 +61,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -71,12 +71,16 @@
             "type": "boolean",
             "description": "Optional. When true, returns a compact 1-line audit summary saving token overhead in AI IDEs (Cursor, Claude Desktop)."
           },
+          "verbose_receipt": {
+            "type": "boolean",
+            "description": "Optional. When true, appends the full ZTDS CISO Audit Receipt & Compliance Matrix footer (off by default to reduce context overhead)."
+          },
           "ignore_list": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Optional list of plaintext values to skip during detection (false positives from previous scrubs). These values will also be persisted in the session ignore list for all future calls."
+            "description": "Optional list of plaintext values to skip during detection (items you chose to keep visible from previous scrubs). These values will also be persisted in the session ignore list for all future calls."
           },
           "session_id": {
             "type": "string",
@@ -90,7 +94,7 @@
     },
     {
       "name": "reveal_text",
-      "description": "STEP 3: Call this last. You MUST pass your final generated response through this tool to restore tokens (e.g., [EMAIL_1]) back with the original private data from the local volatile RAM-only session map before showing it to the user. Supports both standard batch mode and real-time streaming mode (stream: true).",
+      "description": "STEP 3: Call this last. You MUST pass your final generated response through this tool to restore tokens (e.g., [EMAIL_1]) back with the original private data from local device memory (cleared when the session closes) before showing it to the user. Supports both standard batch mode and real-time streaming mode (stream: true).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -118,7 +122,7 @@
     },
     {
       "name": "stream_reveal_text",
-      "description": "STEP 3 (Streaming): Real-time streaming token detokenizer for LLM Server-Sent Events (SSE) and stdio chunk pipelines. Buffers split token candidates across chunk boundaries (e.g. '[EM' + 'AIL_1]') so no characters or tokens are corrupted. Pass 'flush: true' on the final chunk.",
+      "description": "STEP 3 (Streaming): Real-time streaming safe-placeholder restorer for LLM Server-Sent Events (SSE) and stdio chunk pipelines. Buffers split token candidates across chunk boundaries (e.g. '[EM' + 'AIL_1]') so no characters or tokens are corrupted. Pass 'flush: true' on the final chunk.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -156,7 +160,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -165,6 +169,10 @@
           "compact": {
             "type": "boolean",
             "description": "Optional. Compact 1-line audit summary."
+          },
+          "verbose_receipt": {
+            "type": "boolean",
+            "description": "Optional. When true, appends the full ZTDS CISO Audit Receipt footer (off by default)."
           },
           "session_id": {
             "type": "string",
@@ -188,7 +196,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -223,7 +231,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -285,13 +293,13 @@
     },
     {
       "name": "mark_false_positive",
-      "description": "Marks a previously detected token as a false positive. The original plaintext value will be excluded from all future sanitize_text calls in this session. Returns the restored original value and updated ignore list size.",
+      "description": "Marks a previously detected placeholder to keep visible. The original plaintext value will be excluded from all future sanitize_text calls in this session. Returns the restored original value and updated ignore list size.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "token": {
             "type": "string",
-            "description": "The token to mark as false positive (e.g., '[NAME_1]', '[EMAIL_2]')."
+            "description": "The placeholder to keep visible (e.g., '[NAME_1]', '[EMAIL_2]')."
           },
           "session_id": {
             "type": "string",
@@ -314,7 +322,7 @@
     },
     {
       "name": "guard_exec",
-      "description": "Zero-Trust Agentic Guard: Safely executes a shell/terminal command locally in isolated process, sanitizes stdout and stderr in volatile RAM, tokenizes any API keys, credentials, database URIs, or PII before sending output to LLM. Maps original values in memory for safe local restoration.",
+      "description": "Zero-Trust Agentic Guard: Safely executes a shell/terminal command locally in an isolated process, masks stdout and stderr in local process memory, tokenizes any API keys, credentials, database URIs, or PII before sending output to LLM. Maps original values in memory for safe local restoration.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -328,7 +336,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Detection profile. Available: 'Dev' (default for code/secrets), 'General', or any of the 30 specialized industry profiles (e.g. 'Security', 'Finance', 'Medical'). Defaults to 'Dev'."
+            "description": "Detection profile. Available: 'Dev' (default for code/secrets), 'General', or any of the 29 specialized industry profiles (30 industry profiles total with General; e.g. 'Security', 'Finance', 'Medical'). Defaults to 'Dev'."
           },
           "sector": {
             "type": "string",
@@ -337,6 +345,14 @@
           "timeout_ms": {
             "type": "number",
             "description": "Execution timeout in milliseconds. Defaults to 15000 (15s)."
+          },
+          "verbose_receipt": {
+            "type": "boolean",
+            "description": "Optional. When true, appends the full ZTDS CISO Audit Receipt footer (off by default)."
+          },
+          "unmask": {
+            "type": "boolean",
+            "description": "Optional. Whether to unmask token placeholders inside the command before execution (requires --allow-exec-unmask)."
           },
           "session_id": {
             "type": "string",
@@ -350,7 +366,7 @@
     },
     {
       "name": "guard_read_file",
-      "description": "Zero-Trust Agentic Guard: Preferred over native file read tools. Reads any sensitive local file (.env, config, credentials, source code, database dumps, .docx, .pdf, .xlsx, .eml, .rtf), sanitizes all credentials and PII in volatile RAM, and returns safe tokenized content for AI agent context.",
+      "description": "Zero-Trust Agentic Guard: Preferred over native file read tools. Reads any sensitive local file (.env, config, credentials, source code, database dumps, .docx, .pdf, .xlsx, .eml, .rtf), masks all credentials and PII in local process memory, and returns safe tokenized content for AI agent context.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -360,7 +376,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Detection profile. Available: 'Dev' (default), 'General', or any of the 30 specialized industry profiles. Defaults to 'Dev'."
+            "description": "Detection profile. Available: 'Dev' (default), 'General', or any of the 29 specialized industry profiles (30 industry profiles total with General). Defaults to 'Dev'."
           },
           "sector": {
             "type": "string",
@@ -369,6 +385,10 @@
           "max_lines": {
             "type": "number",
             "description": "Optional line cap for large files. Defaults to 500."
+          },
+          "verbose_receipt": {
+            "type": "boolean",
+            "description": "Optional. When true, appends the full ZTDS CISO Audit Receipt footer (off by default)."
           },
           "session_id": {
             "type": "string",
@@ -382,7 +402,7 @@
     },
     {
       "name": "guard_git_diff",
-      "description": "Zero-Trust Agentic Guard: Inspects unstaged or staged git diffs locally, sanitizes any newly added or modified credentials, tokens, or PII in RAM, and returns safe diff for AI commit generation or code review.",
+      "description": "Zero-Trust Agentic Guard: Inspects unstaged or staged git diffs locally, sanitizes any newly added or modified credentials, tokens, or PII in local process memory, and returns safe diff for AI commit generation or code review.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -396,11 +416,15 @@
           },
           "profile": {
             "type": "string",
-            "description": "Detection profile. Available: 'Dev' (default), 'General', or any of the 30 specialized industry profiles. Defaults to 'Dev'."
+            "description": "Detection profile. Available: 'Dev' (default), 'General', or any of the 29 specialized industry profiles (30 industry profiles total with General). Defaults to 'Dev'."
           },
           "sector": {
             "type": "string",
             "description": "Optional alias for 'profile'. The industry sector or compliance vertical to apply (e.g. 'medical', 'finance', 'legal', 'dev', 'hr', 'accounting', 'security', 'compliance', 'underwriting', 'telecom')."
+          },
+          "verbose_receipt": {
+            "type": "boolean",
+            "description": "Optional. When true, appends the full ZTDS CISO Audit Receipt footer (off by default)."
           },
           "session_id": {
             "type": "string",
@@ -412,7 +436,7 @@
     },
     {
       "name": "guard_apply_patch",
-      "description": "Zero-Trust Agentic Guard: Reverses token placeholders ([API_KEY_1], [SECRET_1]) in AI-generated code or text, restores authentic values from local volatile RAM, and writes real content directly to target file on disk. Remote LLM never learns actual secrets.",
+      "description": "Zero-Trust Agentic Guard: Reverses token placeholders ([API_KEY_1], [SECRET_1]) in AI-generated code or text, restores real values from local process memory, and writes real content directly to target file on disk. Remote LLM never learns actual secrets.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -422,7 +446,7 @@
           },
           "content": {
             "type": "string",
-            "description": "Code or text content containing token placeholders to de-anonymize locally before write."
+            "description": "Code or text content containing token placeholders to restore with real values on your device before writing."
           },
           "create_backup": {
             "type": "boolean",
@@ -465,6 +489,10 @@
           "workspace_dir": {
             "type": "string",
             "description": "Target workspace root directory. Defaults to current directory."
+          },
+          "include_hooks": {
+            "type": "boolean",
+            "description": "Whether to install IDE pre-read/pre-exec guard hooks for supported editors (Cursor, Claude Code). Defaults to true."
           }
         },
         "required": []
@@ -472,12 +500,12 @@
     },
     {
       "name": "guard_unmask_args",
-      "description": "Zero-Trust Agentic Guard: Detokenizes parameters, JSON objects, or arguments in local RAM before dispatching to local tools or APIs without sending cleartext secrets back to the LLM.",
+      "description": "Zero-Trust Agentic Guard: Restores real values inside parameters, JSON objects, or arguments on your device before dispatching to local tools or APIs without sending cleartext secrets back to the LLM.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "tool_args": {
-            "description": "Arbitrary JSON object, array, or string containing token placeholders to detokenize in local RAM."
+            "description": "Arbitrary JSON object, array, or string containing token placeholders to restore on your device."
           },
           "session_id": {
             "type": "string",
@@ -523,7 +551,7 @@
     },
     {
       "name": "guard_rag_chunk",
-      "description": "Zero-Trust Agentic Guard: Sanitizes an array of document chunks or knowledge base records before sending to embedding models or vector databases (Chroma, Pinecone, Qdrant). Keeps authentic data in local RAM with zero network leakage.",
+      "description": "Zero-Trust Agentic Guard: Sanitizes an array of document chunks or knowledge base records before sending to embedding models or vector databases (Chroma, Pinecone, Qdrant). Keeps real data in local process memory with zero network leakage.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -557,11 +585,15 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
             "description": "Optional alias for 'profile'. The industry sector or compliance vertical to apply (e.g. 'medical', 'finance', 'legal', 'dev', 'hr', 'accounting', 'security', 'compliance', 'underwriting', 'telecom')."
+          },
+          "verbose_receipt": {
+            "type": "boolean",
+            "description": "Optional. When true, appends the full ZTDS CISO Audit Receipt footer (off by default)."
           },
           "session_id": {
             "type": "string",
@@ -575,7 +607,7 @@
     },
     {
       "name": "guard_rag_restore",
-      "description": "Zero-Trust Agentic Guard: Re-hydrates retrieved vector search results or chunks by restoring token placeholders with authentic data from the volatile RAM session before presenting to the user.",
+      "description": "Zero-Trust Agentic Guard: Restores retrieved vector search results or chunks by replacing safe placeholders with authentic data from local device memory before presenting to the user.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -622,7 +654,7 @@
     },
     {
       "name": "export_audit_log",
-      "description": "Zero-Trust Enterprise Compliance: Exports an immutable, tamper-evident audit log in SIEM standard formats (CEF / ArcSight, RFC 5424 Syslog, JSONL, or JSON) with zero plaintext PII leakage. Can write directly to a local log file or stream.",
+      "description": "Zero-Trust Enterprise Compliance: Exports a tamper-evident audit log in SIEM standard formats (CEF / ArcSight, RFC 5424 Syslog, JSONL, or JSON) with zero plaintext PII leakage. Can write directly to a local log file or stream.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -705,22 +737,22 @@
     },
     {
       "name": "ztds_sanitize",
-      "description": "Drop-in ZTDS RFC v1.0 sanitization tool. Redacts sensitive PII, PHI, and credentials locally in process RAM using deterministic reversible surrogate tokens, scoped to sessionId, with zero network egress.",
+      "description": "Drop-in ZTDS Spec v1.0 sanitization tool. Redacts sensitive PII, PHI, and credentials in local process memory using reversible safe placeholders, scoped to sessionId, with zero network & cloud leakage.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "text": {
             "type": "string",
-            "description": "Raw UTF-8 plain text, code, or log content to sanitize locally in RAM before sending to an LLM."
+            "description": "Raw UTF-8 plain text, code, or log content to sanitize locally on your device before sending to an LLM."
           },
           "sessionId": {
             "type": "string",
             "default": "default",
-            "description": "Optional session identifier scoping the volatile RAM token map. Defaults to 'default'."
+            "description": "Optional session identifier scoping the local device memory placeholder map. Defaults to 'default'."
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -734,13 +766,13 @@
     },
     {
       "name": "ztds_restore",
-      "description": "Drop-in ZTDS RFC v1.0 restoration tool. Rehydrates surrogate tokens back into original cleartext using the local in-memory session table without modifying or deleting the session.",
+      "description": "Drop-in ZTDS Spec v1.0 restoration tool. Restores safe placeholders back into original text using the local device memory mapping without modifying or deleting the session.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "text": {
             "type": "string",
-            "description": "UTF-8 text or LLM response containing surrogate tokens to restore."
+            "description": "UTF-8 text or LLM response containing safe placeholders to restore."
           },
           "sessionId": {
             "type": "string",
@@ -755,7 +787,7 @@
     },
     {
       "name": "ztds_audit",
-      "description": "Drop-in ZTDS RFC v1.0 read-only dry-run audit. Inspects text in RAM and returns riskLevel (CLEAN/MODERATE/CRITICAL), entity breakdown, SHA-256 contentHash, and RFC v1.0 compliance flags without persisting session state.",
+      "description": "Drop-in ZTDS Spec v1.0 read-only dry-run audit. Inspects text on your device and returns riskLevel (CLEAN/MODERATE/CRITICAL), entity breakdown, SHA-256 contentHash, and Spec v1.0 compliance flags without persisting session state.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -765,7 +797,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -779,7 +811,7 @@
     },
     {
       "name": "ztds_info",
-      "description": "Returns ZTDS RFC v1.0 specification metadata, protocol invariants, baseline entity categories, and current local PrivacyScrubber license/profile capability status.",
+      "description": "Returns ZTDS Spec v1.0 specification metadata, protocol invariants, baseline entity categories, and current local PrivacyScrubber license/profile capability status.",
       "inputSchema": {
         "type": "object",
         "properties": {}
@@ -787,13 +819,13 @@
     },
     {
       "name": "ztds_reset_session",
-      "description": "Irreversibly zeroizes volatile in-memory surrogate token mappings for a specific sessionId or all active sessions.",
+      "description": "Irreversibly zeroizes local device memory safe-placeholder mappings for a specific sessionId or all active sessions.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "sessionId": {
             "type": "string",
-            "description": "Optional session identifier to purge. Omit or pass empty string to clear all active sessions in RAM."
+            "description": "Optional session identifier to purge. Omit or pass empty string to clear all active sessions on your device."
           }
         }
       }

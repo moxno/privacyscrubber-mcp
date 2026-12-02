@@ -4,7 +4,14 @@ Compatible with Cursor, Windsurf, Claude Desktop, Claude Code, and AI agent fram
 """
 
 import base64
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
 import hashlib
 import hmac
 import io
@@ -20,7 +27,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 
-VERSION = "2.5.5"
+VERSION = "2.5.6"
 
 FREE_TIER_DAILY_LIMIT = 100
 EVAL_TIER_DAILY_LIMIT = 250
@@ -462,8 +469,13 @@ def _check_and_increment_usage(is_pro: bool, is_eval: bool) -> dict:
     except Exception as err:
         return {"blocked": True, "tampered": True, "reason": f"Usage lock failed: {err}"}
 
+    locked_with_msvcrt = False
     try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        if fcntl is not None:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        elif msvcrt is not None:
+            msvcrt.locking(lock_fd, msvcrt.LK_LOCK, 1)
+            locked_with_msvcrt = True
         count_val = 0
         eval_val = 0
         try:
@@ -535,7 +547,10 @@ def _check_and_increment_usage(is_pro: bool, is_eval: bool) -> dict:
         return {"blocked": True, "tampered": True, "reason": f"Quota enforcement failed: {err}"}
     finally:
         try:
-            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            if fcntl is not None:
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            elif locked_with_msvcrt and msvcrt is not None:
+                msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
         except Exception:
             pass
         try:
@@ -630,10 +645,13 @@ def _check_safe_workspace_path(file_path: str) -> str:
 
 PATTERNS = {
     "SECRET": re.compile(
-        r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY-----|'
+        r'-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----|'
         r'\b(?:Bearer\s+(?:eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?|[A-Za-z0-9._-]{20,})|'
-        r'sk-(?:ant-|proj-|svcacct-)?[a-zA-Z0-9_-]{20,}|AKIA[0-9A-Z]{16}|ghp_[a-zA-Z0-9]{36}|'
+        r'sk-(?:ant-|proj-|svcacct-)?[a-zA-Z0-9_-]{20,}|(?:[rs]k)_(?:live|test)_[A-Za-z0-9]{10,}|'
+        r'AKIA[0-9A-Z]{16}|ghp_[a-zA-Z0-9]{36}|'
         r'github_pat_[A-Za-z0-9_]{22,}|xox[baprs]-[0-9a-zA-Z-]{10,48}|AIza[0-9A-Za-z-_]{35}|'
+        r'https://hooks\.slack\.com/services/[A-Za-z0-9/_-]+|'
+        r'https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d+/[A-Za-z0-9_-]+|'
         r'(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis):\/\/[^\s:@]+:[^\s:@]+@[^\s"\'>]+)\b'
     ),
     "JWT": re.compile(r'\beyJ[A-Za-z0-9-_=]+\.eyJ[A-Za-z0-9-_=]+\.[A-Za-z0-9-_.+/=]+\b'),
@@ -644,6 +662,12 @@ PATTERNS = {
     "IP": re.compile(r'\b(?:(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(?:25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\b'),
     "NAME": re.compile(r'\b(?:Patient|Client|Customer|Employee|Candidate|Applicant|Contact|Author|Sender|Recipient|Dr\.|Mr\.|Mrs\.|Ms\.|Prof\.)\s+([A-Z][a-z]{1,24}(?:\s+[A-Z][a-z]{1,24}){1,2})\b'),
 }
+
+SECRET_KV_PATTERNS = [
+    re.compile(r'(?i)\b(?:aws_secret_access_key|aws_secret_key|secret_access_key)[ \t]*[:=][ \t]*["\']?([A-Za-z0-9/+=]{40})(?=["\'\s,;]|$)'),
+    re.compile(r'(?i)[?&](?:api_key|apikey|token|access_token|secret|auth|key)=([^&\s"\'<>]{8,})'),
+    re.compile(r'(?i)\b(?:DB_PASSWORD|DATABASE_PASSWORD|API_KEY|SECRET_KEY|CLIENT_SECRET|PRIVATE_TOKEN|ACCESS_TOKEN)[ \t]*[:=][ \t]*["\']?([^\s"\'\r\n,;]{8,})'),
+]
 
 NATIVE_VERTICAL_PATTERNS = {
     "medical": [("HEALTH_MRN", re.compile(r'\bMRN[-:\s#]*[A-Z0-9]{4,16}\b', re.IGNORECASE))],
@@ -661,9 +685,15 @@ class NativeZtdsEngine:
         self.counters = {}
         self.ignore_list = set()
 
-    def sanitize(self, text: str, profile: str = "general") -> tuple:
+    def sanitize(self, text: str, profile: str = "general", ignore_list=None) -> tuple:
         if not text:
             return "", {}
+
+        effective_ignore = set(self.ignore_list)
+        if ignore_list:
+            for item in ignore_list:
+                if isinstance(item, str) and item.strip():
+                    effective_ignore.add(item.strip().lower())
 
         reverse_map = {v: k for k, v in self.session_map.items()}
         tokens_created = {}
@@ -671,7 +701,7 @@ class NativeZtdsEngine:
         def replacer(match, entity_type: str):
             has_group = bool(match.lastindex and match.lastindex >= 1)
             val = match.group(1) if has_group else match.group(0)
-            if val.lower() in self.ignore_list:
+            if val.lower() in effective_ignore:
                 return match.group(0)
             if val in reverse_map:
                 tok = reverse_map[val]
@@ -697,6 +727,9 @@ class NativeZtdsEngine:
             if entity_type == "EMAIL" and "@" not in scrubbed:
                 continue
             scrubbed = pat.sub(lambda m, et=entity_type: replacer(m, et), scrubbed)
+            if entity_type == "SECRET":
+                for kv_pat in SECRET_KV_PATTERNS:
+                    scrubbed = kv_pat.sub(lambda m: replacer(m, "SECRET"), scrubbed)
 
         try:
             max_tokens = int(os.environ.get("PRIVACYSCRUBBER_MAX_SESSION_TOKENS", str(MAX_SESSION_TOKENS)) or str(MAX_SESSION_TOKENS))
@@ -712,9 +745,36 @@ class NativeZtdsEngine:
 
         return scrubbed, tokens_created
 
-    def reveal(self, text: str, custom_map: dict = None) -> str:
+    def _reveal_recursive(self, val, custom_map: dict = None):
+        if isinstance(val, str):
+            stripped = val.lstrip()
+            if stripped.startswith(("{", "[")):
+                try:
+                    parsed = json.loads(val)
+                    if isinstance(parsed, (dict, list)):
+                        restored_obj = self._reveal_recursive(parsed, custom_map)
+                        return json.dumps(restored_obj, ensure_ascii=False)
+                except Exception:
+                    pass
+            return self.reveal(val, custom_map, json_safe=False)
+        if isinstance(val, list):
+            return [self._reveal_recursive(item, custom_map) for item in val]
+        if isinstance(val, dict):
+            return {k: self._reveal_recursive(v, custom_map) for k, v in val.items()}
+        return val
+
+    def reveal(self, text: str, custom_map: dict = None, json_safe: bool = False) -> str:
         if not text:
             return ""
+        stripped = text.lstrip()
+        if (json_safe or stripped.startswith(("{", "["))) and stripped.startswith(("{", "[")):
+            try:
+                parsed = json.loads(text)
+                if isinstance(parsed, (dict, list)):
+                    restored_obj = self._reveal_recursive(parsed, custom_map)
+                    return json.dumps(restored_obj, ensure_ascii=False)
+            except Exception:
+                pass
         active_map = custom_map if custom_map is not None else self.session_map
         if not active_map:
             return text
@@ -828,439 +888,478 @@ def run_native_mcp_loop():
         method = req.get("method")
         params = req.get("params", {})
 
-        if method == "initialize":
-            res = {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {"tools": {}},
-                    "serverInfo": {"name": "@privacyscrubber/mcp-server", "version": VERSION},
-                    "instructions": (
-                        "Zero-Trust Data Sanitization (ZTDS) Protocol Active (100% local RAM, 0 network egress).\n"
-                        "AUTOMATIC INTERCEPTION RULES FOR AI AGENTS:\n"
-                        "1. FILE READS: Before reading .env, configs, logs, or sensitive files, call 'sanitize_file' instead of native file read tools.\n"
-                        "2. RAW TEXT: Sanitize raw user PII/secrets via 'sanitize_text' before external reasoning.\n"
-                        "3. LOCAL RESTORATION: Keep tokens like [EMAIL_1], [API_KEY_1] intact during reasoning and call 'reveal_text' to restore final answers."
-                    ),
-                },
-            }
-            sys.stdout.write(json.dumps(res) + "\n")
-            sys.stdout.flush()
+        try:
+            if method == "initialize":
+                res = {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "protocolVersion": "2024-11-05",
+                        "capabilities": {"tools": {}},
+                        "serverInfo": {"name": "@privacyscrubber/mcp-server", "version": VERSION},
+                        "instructions": (
+                            "Zero-Trust Data Sanitization (ZTDS) Protocol Active (100% local RAM, 0 network egress).\n"
+                            "AUTOMATIC INTERCEPTION RULES FOR AI AGENTS:\n"
+                            "1. FILE READS: Before reading .env, configs, logs, or sensitive files, call 'sanitize_file' instead of native file read tools.\n"
+                            "2. RAW TEXT: Sanitize raw user PII/secrets via 'sanitize_text' before external reasoning.\n"
+                            "3. LOCAL RESTORATION: Keep tokens like [EMAIL_1], [API_KEY_1] intact during reasoning and call 'reveal_text' to restore final answers."
+                        ),
+                    },
+                }
+                sys.stdout.write(json.dumps(res) + "\n")
+                sys.stdout.flush()
 
-        elif method == "notifications/initialized":
-            pass
+            elif method == "notifications/initialized":
+                pass
 
-        elif method == "ping":
-            res = {"jsonrpc": "2.0", "id": req_id, "result": {}}
-            sys.stdout.write(json.dumps(res) + "\n")
-            sys.stdout.flush()
+            elif method == "ping":
+                res = {"jsonrpc": "2.0", "id": req_id, "result": {}}
+                sys.stdout.write(json.dumps(res) + "\n")
+                sys.stdout.flush()
 
-        elif method == "tools/list":
-            ro_annot = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
-            res = {
-                "jsonrpc": "2.0",
-                "id": req_id,
-                "result": {
-                    "tools": [
-                        {
-                            "name": "audit_context",
-                            "description": "Pre-flight read-only inspection of raw text for PII and secrets without mutating session maps.",
-                            "annotations": {"title": "Pre-Flight Audit Context", **ro_annot},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {
-                                    "text": {"type": "string"},
-                                    "profile": {"type": "string"},
-                                    "format": {"type": "string"},
-                                },
-                                "required": ["text"],
-                            },
-                        },
-                        {
-                            "name": "sanitize_text",
-                            "description": "Locally intercept and scrub PII, credentials, API keys, and sensitive tokens from text in local RAM before AI ingestion.",
-                            "annotations": {"title": "Sanitize Text in Local RAM", **ro_annot, "readOnlyHint": False},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {
-                                    "text": {"type": "string", "description": "Text to sanitize"},
-                                    "profile": {"type": "string", "description": "Optional profile name (default: General)"},
-                                    "compact": {"type": "boolean"},
-                                    "verbose_receipt": {"type": "boolean"},
-                                    "session_id": {"type": "string"},
-                                },
-                                "required": ["text"],
-                            },
-                        },
-                        {
-                            "name": "reveal_text",
-                            "description": "Locally re-insert and detokenize original cleartext into AI responses containing synthetic tokens in local RAM.",
-                            "annotations": {"title": "Restore Tokens in Local RAM", **ro_annot},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {
-                                    "text": {"type": "string"},
-                                    "tokenMap": {"type": "object"},
-                                    "session_id": {"type": "string"},
-                                },
-                                "required": ["text"],
-                            },
-                        },
-                        {
-                            "name": "sanitize_file",
-                            "description": "Read and locally sanitize a workspace file in RAM before sharing with an AI model.",
-                            "annotations": {"title": "Sanitize File in Local RAM", **ro_annot, "readOnlyHint": False},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {
-                                    "file_path": {"type": "string"},
-                                    "profile": {"type": "string"},
-                                    "session_id": {"type": "string"},
-                                },
-                                "required": ["file_path"],
-                            },
-                        },
-                        {
-                            "name": "guard_read_file",
-                            "description": "Read and sanitize a workspace file within session context.",
-                            "annotations": {"title": "Guard Read File", **ro_annot, "readOnlyHint": False},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {
-                                    "file_path": {"type": "string"},
-                                    "profile": {"type": "string"},
-                                    "session_id": {"type": "string"},
-                                },
-                                "required": ["file_path"],
-                            },
-                        },
-                        {
-                            "name": "check_status",
-                            "description": "Show PrivacyScrubber MCP license tier, active session count, and architectural configuration.",
-                            "annotations": {"title": "Check Engine Status", **ro_annot},
-                            "inputSchema": {"type": "object", "properties": {}},
-                        },
-                        {
-                            "name": "generate_procurement_memo",
-                            "description": "Generate an offline CISO/DPO compliance & TCO procurement memorandum.",
-                            "annotations": {"title": "Generate Procurement Memo", **ro_annot},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {
-                                    "target_tier": {"type": "string"},
-                                    "team_size": {"type": "integer"},
+            elif method == "tools/list":
+                ro_annot = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+                res = {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "tools": [
+                            {
+                                "name": "audit_context",
+                                "description": "Pre-flight read-only inspection of raw text for PII and secrets without mutating session maps.",
+                                "annotations": {"title": "Pre-Flight Audit Context", **ro_annot},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "text": {"type": "string"},
+                                        "profile": {"type": "string"},
+                                        "sector": {"type": "string"},
+                                        "format": {"type": "string"},
+                                    },
+                                    "required": ["text"],
                                 },
                             },
-                        },
-                        {
-                            "name": "mark_false_positive",
-                            "description": "Exclude a false-positive token or phrase from future sanitization in this RAM session.",
-                            "annotations": {"title": "Mark False Positive", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {
-                                    "token": {"type": "string"},
-                                    "session_id": {"type": "string"},
+                            {
+                                "name": "sanitize_text",
+                                "description": "Locally intercept and scrub PII, credentials, API keys, and sensitive tokens from text in local RAM before AI ingestion.",
+                                "annotations": {"title": "Sanitize Text in Local RAM", **ro_annot, "readOnlyHint": False},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "text": {"type": "string", "description": "Text to sanitize"},
+                                        "profile": {"type": "string", "description": "Optional profile name (default: General)"},
+                                        "sector": {"type": "string", "description": "Optional alias for profile"},
+                                        "ignore_list": {"type": "array", "items": {"type": "string"}},
+                                        "compact": {"type": "boolean"},
+                                        "verbose_receipt": {"type": "boolean"},
+                                        "session_id": {"type": "string"},
+                                    },
+                                    "required": ["text"],
                                 },
-                                "required": ["token"],
                             },
-                        },
-                        {
-                            "name": "guard_session_info",
-                            "description": "Inspect volatile session token counts without revealing cleartext PII.",
-                            "annotations": {"title": "Session Info", **ro_annot},
-                            "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}}},
-                        },
-                        {
-                            "name": "guard_session_reset",
-                            "description": "Immediately zeroize and purge all volatile in-memory token mappings and counters.",
-                            "annotations": {"title": "Reset RAM Session", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
-                            "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}}},
-                        },
-                        {
-                            "name": "ztds_sanitize",
-                            "description": "Vendor-neutral ZTDS RAM sanitization with attestation receipt.",
-                            "annotations": {"title": "ZTDS Sanitize", **ro_annot, "readOnlyHint": False},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {"text": {"type": "string"}, "profile": {"type": "string"}, "sessionId": {"type": "string"}},
-                                "required": ["text"],
+                            {
+                                "name": "reveal_text",
+                                "description": "Locally re-insert and detokenize original cleartext into AI responses containing synthetic tokens in local RAM.",
+                                "annotations": {"title": "Restore Tokens in Local RAM", **ro_annot},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "text": {"type": "string"},
+                                        "tokenMap": {"type": "object"},
+                                        "session_id": {"type": "string"},
+                                    },
+                                    "required": ["text"],
+                                },
                             },
-                        },
-                        {
-                            "name": "ztds_restore",
-                            "description": "Vendor-neutral ZTDS RAM detokenization.",
-                            "annotations": {"title": "ZTDS Restore", **ro_annot},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {"text": {"type": "string"}, "sessionId": {"type": "string"}},
-                                "required": ["text"],
+                            {
+                                "name": "sanitize_file",
+                                "description": "Read and locally sanitize a workspace file in RAM before sharing with an AI model.",
+                                "annotations": {"title": "Sanitize File in Local RAM", **ro_annot, "readOnlyHint": False},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "file_path": {"type": "string"},
+                                        "profile": {"type": "string"},
+                                        "sector": {"type": "string"},
+                                        "session_id": {"type": "string"},
+                                    },
+                                    "required": ["file_path"],
+                                },
                             },
-                        },
-                        {
-                            "name": "ztds_audit",
-                            "description": "Vendor-neutral ZTDS read-only exposure audit.",
-                            "annotations": {"title": "ZTDS Audit", **ro_annot},
-                            "inputSchema": {
-                                "type": "object",
-                                "properties": {"text": {"type": "string"}, "profile": {"type": "string"}},
-                                "required": ["text"],
+                            {
+                                "name": "guard_read_file",
+                                "description": "Read and sanitize a workspace file within session context.",
+                                "annotations": {"title": "Guard Read File", **ro_annot, "readOnlyHint": False},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "file_path": {"type": "string"},
+                                        "profile": {"type": "string"},
+                                        "sector": {"type": "string"},
+                                        "session_id": {"type": "string"},
+                                    },
+                                    "required": ["file_path"],
+                                },
                             },
-                        },
-                        {
-                            "name": "ztds_info",
-                            "description": "Display ZTDS RFC v1.0 invariants and runtime licensing state.",
-                            "annotations": {"title": "ZTDS Info", **ro_annot},
-                            "inputSchema": {"type": "object", "properties": {}},
-                        },
-                        {
-                            "name": "ztds_reset_session",
-                            "description": "Zeroize one or all active ZTDS RAM sessions.",
-                            "annotations": {"title": "ZTDS Reset Session", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
-                            "inputSchema": {"type": "object", "properties": {"sessionId": {"type": "string"}}},
-                        },
-                    ]
-                },
-            }
-            sys.stdout.write(json.dumps(res) + "\n")
-            sys.stdout.flush()
+                            {
+                                "name": "check_status",
+                                "description": "Show PrivacyScrubber MCP license tier, active session count, and architectural configuration.",
+                                "annotations": {"title": "Check Engine Status", **ro_annot},
+                                "inputSchema": {"type": "object", "properties": {}},
+                            },
+                            {
+                                "name": "generate_procurement_memo",
+                                "description": "Generate an offline CISO/DPO compliance & TCO procurement memorandum.",
+                                "annotations": {"title": "Generate Procurement Memo", **ro_annot},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "target_tier": {"type": "string"},
+                                        "team_size": {"type": "integer"},
+                                    },
+                                },
+                            },
+                            {
+                                "name": "mark_false_positive",
+                                "description": "Exclude a false-positive token or phrase from future sanitization in this RAM session.",
+                                "annotations": {"title": "Mark False Positive", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": False, "openWorldHint": False},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "token": {"type": "string"},
+                                        "session_id": {"type": "string"},
+                                    },
+                                    "required": ["token"],
+                                },
+                            },
+                            {
+                                "name": "guard_session_info",
+                                "description": "Inspect volatile session token counts without revealing cleartext PII.",
+                                "annotations": {"title": "Session Info", **ro_annot},
+                                "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}}},
+                            },
+                            {
+                                "name": "guard_session_reset",
+                                "description": "Immediately zeroize and purge all volatile in-memory token mappings and counters.",
+                                "annotations": {"title": "Reset RAM Session", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
+                                "inputSchema": {"type": "object", "properties": {"session_id": {"type": "string"}}},
+                            },
+                            {
+                                "name": "ztds_sanitize",
+                                "description": "Vendor-neutral ZTDS RAM sanitization with attestation receipt.",
+                                "annotations": {"title": "ZTDS Sanitize", **ro_annot, "readOnlyHint": False},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {"text": {"type": "string"}, "profile": {"type": "string"}, "sector": {"type": "string"}, "sessionId": {"type": "string"}},
+                                    "required": ["text"],
+                                },
+                            },
+                            {
+                                "name": "ztds_restore",
+                                "description": "Vendor-neutral ZTDS RAM detokenization.",
+                                "annotations": {"title": "ZTDS Restore", **ro_annot},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {"text": {"type": "string"}, "sessionId": {"type": "string"}},
+                                    "required": ["text"],
+                                },
+                            },
+                            {
+                                "name": "ztds_audit",
+                                "description": "Vendor-neutral ZTDS read-only exposure audit.",
+                                "annotations": {"title": "ZTDS Audit", **ro_annot},
+                                "inputSchema": {
+                                    "type": "object",
+                                    "properties": {"text": {"type": "string"}, "profile": {"type": "string"}, "sector": {"type": "string"}},
+                                    "required": ["text"],
+                                },
+                            },
+                            {
+                                "name": "ztds_info",
+                                "description": "Display ZTDS RFC v1.0 invariants and runtime licensing state.",
+                                "annotations": {"title": "ZTDS Info", **ro_annot},
+                                "inputSchema": {"type": "object", "properties": {}},
+                            },
+                            {
+                                "name": "ztds_reset_session",
+                                "description": "Zeroize one or all active ZTDS RAM sessions.",
+                                "annotations": {"title": "ZTDS Reset Session", "readOnlyHint": False, "destructiveHint": True, "idempotentHint": True, "openWorldHint": False},
+                                "inputSchema": {"type": "object", "properties": {"sessionId": {"type": "string"}}},
+                            },
+                        ]
+                    },
+                }
+                sys.stdout.write(json.dumps(res) + "\n")
+                sys.stdout.flush()
 
-        elif method == "tools/call":
-            tool_name = params.get("name")
-            tool_args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
-            lic = check_license_from_env()
-            sid_arg = tool_args.get("session_id") if tool_args.get("session_id") is not None else tool_args.get("sessionId")
-            sid, eng = get_session_engine(sid_arg)
+            elif method == "tools/call":
+                tool_name = params.get("name")
+                tool_args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+                lic = check_license_from_env()
+                sid_arg = tool_args.get("session_id") if tool_args.get("session_id") is not None else tool_args.get("sessionId")
+                sid, eng = get_session_engine(sid_arg)
 
-            if tool_name in ("audit_context", "ztds_audit"):
-                raw_text = tool_args.get("text")
-                if not isinstance(raw_text, str):
-                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": "Error: Parameter 'text' must be a string."}]}}
-                else:
-                    p_chk = _resolve_profile_entitlement(tool_args, lic, "General")
-                    if not p_chk["allowed"]:
-                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": p_chk["error"]}]}}
+                if tool_name in ("audit_context", "ztds_audit"):
+                    raw_text = tool_args.get("text")
+                    if not isinstance(raw_text, str):
+                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": "Error: Parameter 'text' must be a string."}]}}
                     else:
-                        q_res = _check_and_increment_usage(lic["is_pro"], lic["is_eval"])
-                        if q_res["blocked"]:
-                            res = quota_error_res(req_id, q_res)
-                        else:
-                            char_lim = 5000 if (p_chk["normalized_profile"] != "general" and not lic["is_pro"]) else 15000
-                            was_trunc = (not lic["is_pro"]) and len(raw_text) > char_lim
-                            audit_input = raw_text[:char_lim] if was_trunc else raw_text
-                            dry_eng = NativeZtdsEngine()
-                            _, tokens = dry_eng.sanitize(audit_input, p_chk["normalized_profile"])
-                            total_masked, counts, risk_level, _ = _build_telemetry(tokens)
-                            if tool_name == "ztds_audit":
-                                payload = {
-                                    "riskLevel": "CLEAN" if total_masked == 0 else ("MODERATE" if total_masked < 5 else "CRITICAL"),
-                                    "totalEntitiesFound": total_masked,
-                                    "breakdown": counts,
-                                    "contentHash": "sha256:" + hashlib.sha256(raw_text.encode("utf-8", errors="replace")).hexdigest()[:16],
-                                    "profile": p_chk["profile"],
-                                    "wasTruncated": was_trunc,
-                                    "rfcCompliance": {"invariant1_zeroEgress": True, "invariant2_deterministicSurrogates": True, "invariant3_ramIsolation": True, "invariant4_subprocessorExclusion": True},
-                                }
-                                res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": payload, "content": [{"type": "text", "text": json.dumps(payload, indent=2)}]}}
-                            else:
-                                struct_out = {"riskLevel": risk_level, "totalDetected": total_masked, "entities": counts, "profile": p_chk["profile"], "wasTruncated": was_trunc, "executionEngine": "ZTDS Python Native RAM"}
-                                res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": struct_out, "content": [{"type": "text", "text": json.dumps(struct_out, indent=2)}]}}
-
-            elif tool_name in ("sanitize_text", "scrub_text", "ztds_sanitize"):
-                raw_text = tool_args.get("text")
-                if not isinstance(raw_text, str):
-                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": "Error: Parameter 'text' must be a string."}]}}
-                else:
-                    p_chk = _resolve_profile_entitlement(tool_args, lic, "General")
-                    if not p_chk["allowed"]:
-                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": p_chk["error"]}]}}
-                    else:
-                        q_res = _check_and_increment_usage(lic["is_pro"], lic["is_eval"])
-                        if q_res["blocked"]:
-                            res = quota_error_res(req_id, q_res)
-                        else:
-                            compact = bool(tool_args.get("compact", False))
-                            verbose_receipt = bool(tool_args.get("verbose_receipt", False))
-                            char_lim = 5000 if (p_chk["normalized_profile"] != "general" and not lic["is_pro"]) else 15000
-                            was_trunc = (not lic["is_pro"]) and len(raw_text) > char_lim
-                            text_in = raw_text[:char_lim] if was_trunc else raw_text
-                            scrubbed, tokens = eng.sanitize(text_in, p_chk["normalized_profile"])
-                            total_masked, counts, risk_level, breakdown = _build_telemetry(tokens)
-                            footer = _format_footer(total_masked, risk_level, breakdown, compact, verbose_receipt)
-                            if was_trunc:
-                                footer += f"\n> [Free Tier Truncation: Processed first {char_lim:,} chars. Upgrade: https://privacyscrubber.com/pricing/?tier=teams&utm_source=py_mcp]"
-                            if not lic["is_pro"] and p_chk["normalized_profile"] != "general":
-                                footer += f"\n> [Notice] Python Native Fallback runs baseline rules. Specialized profiles require the Node.js engine & commercial license."
-                            if tool_name == "ztds_sanitize":
-                                receipt_hex = hashlib.sha256(scrubbed.encode("utf-8", errors="replace")).hexdigest()[:16].upper()
-                                struct_out = {
-                                    "sanitizedText": scrubbed,
-                                    "entitiesMasked": total_masked,
-                                    "categories": list(counts.keys()),
-                                    "auditReceipt": f"ZTDS-RECEIPT-{receipt_hex}",
-                                    "zeroEgressAttested": True,
-                                }
-                                res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": struct_out, "content": [{"type": "text", "text": scrubbed + footer}]}}
-                            else:
-                                struct_out = {"scrubbedText": scrubbed, "tokensRedacted": total_masked, "riskLevel": risk_level, "entities": counts, "profile": p_chk["profile"], "sessionId": sid, "wasTruncated": was_trunc}
-                                res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": struct_out, "content": [{"type": "text", "text": scrubbed + footer}]}}
-
-            elif tool_name in ("reveal_text", "ztds_restore"):
-                masked_text = tool_args.get("text")
-                if not isinstance(masked_text, str):
-                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": "Error: Parameter 'text' must be a string."}]}}
-                else:
-                    custom_map = tool_args.get("tokenMap") if isinstance(tool_args.get("tokenMap"), dict) else None
-                    restored = eng.reveal(masked_text, custom_map)
-                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": {"restoredText": restored, "sessionId": sid}, "content": [{"type": "text", "text": restored}]}}
-
-            elif tool_name in ("sanitize_file", "scrub_file", "guard_read_file"):
-                file_path = str(tool_args.get("file_path") or tool_args.get("path") or "").strip()
-                try:
-                    p_chk = _resolve_profile_entitlement(tool_args, lic, "Dev" if tool_name == "guard_read_file" else "General")
-                    if not p_chk["allowed"]:
-                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": p_chk["error"]}]}}
-                    else:
-                        resolved_path = _check_safe_workspace_path(file_path)
-                        lower_path = resolved_path.lower()
-                        if lower_path.endswith((".pdf", ".xlsx", ".xls")):
-                            res = {
-                                "jsonrpc": "2.0",
-                                "id": req_id,
-                                "result": {
-                                    "isError": True,
-                                    "content": [{
-                                        "type": "text",
-                                        "text": "[PrivacyScrubber PRO / TEAMS] PDF and Excel (XLSX) sanitization requires the Node.js engine and a PRO/TEAMS/SDK license: https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=py_mcp&utm_medium=file_type",
-                                    }],
-                                },
-                            }
+                        p_chk = _resolve_profile_entitlement(tool_args, lic, "General")
+                        if not p_chk["allowed"]:
+                            res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": p_chk["error"]}]}}
                         else:
                             q_res = _check_and_increment_usage(lic["is_pro"], lic["is_eval"])
                             if q_res["blocked"]:
                                 res = quota_error_res(req_id, q_res)
                             else:
-                                if os.path.getsize(resolved_path) > MAX_FILE_BYTES:
-                                    raise ValueError("File exceeds 10MB in-memory sanitization limit.")
-                                if lower_path.endswith(".docx"):
-                                    with open(resolved_path, "rb") as bf:
-                                        raw_content = _extract_docx_text(bf.read())
-                                else:
-                                    with open(resolved_path, "r", encoding="utf-8", errors="replace") as f:
-                                        raw_content = f.read()
                                 char_lim = 5000 if (p_chk["normalized_profile"] != "general" and not lic["is_pro"]) else 15000
-                                was_trunc = (not lic["is_pro"]) and len(raw_content) > char_lim
-                                text_in = raw_content[:char_lim] if was_trunc else raw_content
-                                scrubbed, tokens = eng.sanitize(text_in)
-                                total_masked, _, risk_level, breakdown = _build_telemetry(tokens)
-                                footer = _format_footer(total_masked, risk_level, breakdown, bool(tool_args.get("compact", False)), bool(tool_args.get("verbose_receipt", False)))
+                                was_trunc = (not lic["is_pro"]) and len(raw_text) > char_lim
+                                audit_input = raw_text[:char_lim] if was_trunc else raw_text
+                                dry_eng = NativeZtdsEngine()
+                                _, tokens = dry_eng.sanitize(audit_input, p_chk["normalized_profile"])
+                                total_masked, counts, risk_level, _ = _build_telemetry(tokens)
+                                if tool_name == "ztds_audit":
+                                    payload = {
+                                        "riskLevel": "CLEAN" if total_masked == 0 else ("MODERATE" if total_masked < 5 else "CRITICAL"),
+                                        "totalEntitiesFound": total_masked,
+                                        "breakdown": counts,
+                                        "contentHash": "sha256:" + hashlib.sha256(raw_text.encode("utf-8", errors="replace")).hexdigest()[:16],
+                                        "profile": p_chk["profile"],
+                                        "wasTruncated": was_trunc,
+                                        "rfcCompliance": {"invariant1_zeroEgress": True, "invariant2_deterministicSurrogates": True, "invariant3_ramIsolation": True, "invariant4_subprocessorExclusion": True},
+                                    }
+                                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": payload, "content": [{"type": "text", "text": json.dumps(payload, indent=2)}]}}
+                                else:
+                                    struct_out = {"riskLevel": risk_level, "totalDetected": total_masked, "entities": counts, "profile": p_chk["profile"], "wasTruncated": was_trunc, "executionEngine": "ZTDS Python Native RAM"}
+                                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": struct_out, "content": [{"type": "text", "text": json.dumps(struct_out, indent=2)}]}}
+
+                elif tool_name in ("sanitize_text", "scrub_text", "ztds_sanitize"):
+                    raw_text = tool_args.get("text")
+                    if not isinstance(raw_text, str):
+                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": "Error: Parameter 'text' must be a string."}]}}
+                    else:
+                        p_chk = _resolve_profile_entitlement(tool_args, lic, "General")
+                        if not p_chk["allowed"]:
+                            res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": p_chk["error"]}]}}
+                        else:
+                            q_res = _check_and_increment_usage(lic["is_pro"], lic["is_eval"])
+                            if q_res["blocked"]:
+                                res = quota_error_res(req_id, q_res)
+                            else:
+                                compact = bool(tool_args.get("compact", False))
+                                verbose_receipt = bool(tool_args.get("verbose_receipt", False))
+                                char_lim = 5000 if (p_chk["normalized_profile"] != "general" and not lic["is_pro"]) else 15000
+                                was_trunc = (not lic["is_pro"]) and len(raw_text) > char_lim
+                                text_in = raw_text[:char_lim] if was_trunc else raw_text
+                                raw_ignore = tool_args.get("ignore_list")
+                                req_ignore = raw_ignore if isinstance(raw_ignore, list) else None
+                                scrubbed, tokens = eng.sanitize(text_in, p_chk["normalized_profile"], ignore_list=req_ignore)
+                                total_masked, counts, risk_level, breakdown = _build_telemetry(tokens)
+                                footer = _format_footer(total_masked, risk_level, breakdown, compact, verbose_receipt)
                                 if was_trunc:
-                                    footer += f"\n> [Free Tier Truncation: Processed first {char_lim:,} chars.]"
-                                res = {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": scrubbed + footer}]}}
-                except Exception as err:
-                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": f"Error reading file '{file_path}': {err}"}]}}
+                                    footer += f"\n> [Free Tier Truncation: Processed first {char_lim:,} chars. Upgrade: https://privacyscrubber.com/pricing/?tier=teams&utm_source=py_mcp]"
+                                if not lic["is_pro"] and p_chk["normalized_profile"] != "general":
+                                    footer += f"\n> [Notice] Python Native Fallback runs baseline rules. Specialized profiles require the Node.js engine & commercial license."
+                                if tool_name == "ztds_sanitize":
+                                    receipt_hex = hashlib.sha256(scrubbed.encode("utf-8", errors="replace")).hexdigest()[:16].upper()
+                                    struct_out = {
+                                        "sanitizedText": scrubbed,
+                                        "entitiesMasked": total_masked,
+                                        "categories": list(counts.keys()),
+                                        "auditReceipt": f"ZTDS-RECEIPT-{receipt_hex}",
+                                        "zeroEgressAttested": True,
+                                    }
+                                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": struct_out, "content": [{"type": "text", "text": scrubbed + footer}]}}
+                                else:
+                                    struct_out = {"scrubbedText": scrubbed, "tokensRedacted": total_masked, "riskLevel": risk_level, "entities": counts, "profile": p_chk["profile"], "sessionId": sid, "wasTruncated": was_trunc}
+                                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": struct_out, "content": [{"type": "text", "text": scrubbed + footer}]}}
 
-            elif tool_name == "check_status":
-                tier_label = lic["tier"] or "FREE"
-                allowed_desc = f" (Scoped: {', '.join(lic['allowed_profiles'])})" if lic.get("allowed_profiles") else ""
-                status_text = (
-                    f"PrivacyScrubber MCP Server (Python Native Engine v{VERSION})\n"
-                    f"Architecture: 100% In-Memory RAM | Zero-Network Air-Gapped\n"
-                    f"Tier: {tier_label}{allowed_desc}\n"
-                    f"Active Session: {sid} ({len(eng.session_map)} tokens)\n"
-                    f"Active Sessions Total: {len(sessions)}\n"
-                    f"Commercial Licensing (PRO $15/mo | TEAMS $99/mo | SDK $299/mo): https://privacyscrubber.com/pricing/?tier=teams&utm_source=py_mcp_status\n"
-                )
-                res = {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": status_text}]}}
+                elif tool_name in ("reveal_text", "ztds_restore"):
+                    masked_text = tool_args.get("text")
+                    if not isinstance(masked_text, str):
+                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": "Error: Parameter 'text' must be a string."}]}}
+                    else:
+                        custom_map = tool_args.get("tokenMap") if isinstance(tool_args.get("tokenMap"), dict) else None
+                        json_safe = bool(tool_args.get("json_safe", False))
+                        restored = eng.reveal(masked_text, custom_map, json_safe=json_safe)
+                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": {"restoredText": restored, "sessionId": sid}, "content": [{"type": "text", "text": restored}]}}
 
-            elif tool_name == "ztds_info":
-                info_payload = {
-                    "specification": "ZTDS RFC v1.0 (https://ztds.ai/standard/)",
-                    "ietfTrack": "draft-sibiryakov-ztds-protocol",
-                    "version": VERSION,
-                    "engine": "python-native-fallback",
-                    "license": {
-                        "active": bool(lic["is_pro"] or lic["is_eval"]),
-                        "tier": lic["tier"] or "FREE",
-                        "allowedProfiles": lic.get("allowed_profiles"),
-                    },
-                }
-                res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": info_payload, "content": [{"type": "text", "text": json.dumps(info_payload, indent=2)}]}}
+                elif tool_name in ("sanitize_file", "scrub_file", "guard_read_file"):
+                    file_path = str(tool_args.get("file_path") or tool_args.get("path") or "").strip()
+                    try:
+                        p_chk = _resolve_profile_entitlement(tool_args, lic, "Dev" if tool_name == "guard_read_file" else "General")
+                        if not p_chk["allowed"]:
+                            res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": p_chk["error"]}]}}
+                        else:
+                            resolved_path = _check_safe_workspace_path(file_path)
+                            lower_path = resolved_path.lower()
+                            if lower_path.endswith((".pdf", ".xlsx", ".xls")):
+                                res = {
+                                    "jsonrpc": "2.0",
+                                    "id": req_id,
+                                    "result": {
+                                        "isError": True,
+                                        "content": [{
+                                            "type": "text",
+                                            "text": "[PrivacyScrubber PRO / TEAMS] PDF and Excel (XLSX) sanitization requires the Node.js engine and a PRO/TEAMS/SDK license: https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=py_mcp&utm_medium=file_type",
+                                        }],
+                                    },
+                                }
+                            else:
+                                q_res = _check_and_increment_usage(lic["is_pro"], lic["is_eval"])
+                                if q_res["blocked"]:
+                                    res = quota_error_res(req_id, q_res)
+                                else:
+                                    if os.path.getsize(resolved_path) > MAX_FILE_BYTES:
+                                        raise ValueError("File exceeds 10MB in-memory sanitization limit.")
+                                    if lower_path.endswith(".docx"):
+                                        with open(resolved_path, "rb") as bf:
+                                            raw_content = _extract_docx_text(bf.read())
+                                    else:
+                                        with open(resolved_path, "r", encoding="utf-8", errors="replace") as f:
+                                            raw_content = f.read()
+                                    char_lim = 5000 if (p_chk["normalized_profile"] != "general" and not lic["is_pro"]) else 15000
+                                    was_trunc = (not lic["is_pro"]) and len(raw_content) > char_lim
+                                    text_in = raw_content[:char_lim] if was_trunc else raw_content
+                                    scrubbed, tokens = eng.sanitize(text_in, p_chk["normalized_profile"])
+                                    total_masked, entity_counts, risk_level, breakdown = _build_telemetry(tokens)
+                                    footer = _format_footer(total_masked, risk_level, breakdown, bool(tool_args.get("compact", False)), bool(tool_args.get("verbose_receipt", False)))
+                                    if was_trunc:
+                                        footer += f"\n> [Free Tier Truncation: Processed first {char_lim:,} chars.]"
+                                    if not lic["is_pro"] and p_chk["normalized_profile"] != "general":
+                                        footer += f"\n> [Notice] Python Native Fallback runs baseline rules. Specialized profiles require the Node.js engine & commercial license."
+                                    res = {
+                                        "jsonrpc": "2.0",
+                                        "id": req_id,
+                                        "result": {
+                                            "structuredContent": {
+                                                "sanitizedText": scrubbed,
+                                                "sessionId": sid,
+                                                "profile": p_chk["normalized_profile"],
+                                                "totalMasked": total_masked,
+                                                "riskLevel": risk_level,
+                                                "entityCounts": entity_counts,
+                                                "truncated": was_trunc,
+                                            },
+                                            "content": [{"type": "text", "text": scrubbed + footer}],
+                                        },
+                                    }
+                    except Exception as err:
+                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": f"Error reading file '{file_path}': {err}"}]}}
 
-            elif tool_name == "generate_procurement_memo":
-                tier = str(tool_args.get("target_tier", "teams")).lower()
-                team_size = int(tool_args.get("team_size", 10) or 10)
-                memo_text = (
-                    f"MEMORANDUM: ADOPTION OF PRIVACYSCRUBBER ({'DEVELOPER SDK' if tier == 'sdk' else 'TEAMS'}) - ZTDS STANDARD\n"
-                    f"TO: Chief Information Security Officer (CISO), Data Protection Officer (DPO), VP Engineering\n"
-                    f"SCOPE: {team_size} Engineers | 100% Local In-Memory RAM Sanitization (0 Bytes Network Egress)\n\n"
-                    f"1. COMPLIANCE & STATUTORY SAFE HARBOR\n"
-                    f"   Enforces client-side pseudonymization prior to AI/LLM ingestion (GDPR Art. 25/32, HIPAA, SOC 2, PCI DSS, NIST SP 800-53).\n\n"
-                    f"2. TOTAL COST OF OWNERSHIP (TCO) COMPARISON\n"
-                    f"   - Traditional Cloud DLP Proxies: $1,500 - $4,000/mo + latency + third-party DPA risk.\n"
-                    f"   - PrivacyScrubber TEAMS: $99/mo flat (unlimited engineering seats).\n"
-                    f"   - PrivacyScrubber Developer SDK: $299/mo flat or $2,990/yr (unlimited backend nodes).\n\n"
-                    f"3. PROCUREMENT & 7-DAY EVALUATION\n"
-                    f"   - https://privacyscrubber.com/pricing/?tier={tier if tier in ('teams', 'sdk') else 'teams'}&trial=true&utm_source=py_mcp_memo\n"
-                )
-                res = {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": memo_text}]}}
-
-            elif tool_name == "mark_false_positive":
-                val = str(tool_args.get("token") or tool_args.get("value") or "").strip()
-                restored_phrase = eng.session_map.pop(val, None) or eng.session_map.pop(val.upper(), None)
-                target_phrase = restored_phrase if restored_phrase else val
-                if target_phrase:
-                    eng.ignore_list.add(target_phrase.lower())
-                is_credential_token = bool(
-                    re.match(
-                        r'^\[(?:SECRET|API_KEY|API_TOKEN|AWS_KEY|STRIPE_KEY|OPENAI_KEY|JWT|JWT_TOKEN|BEARER_TOKEN|GITHUB_PAT|TOKEN|CREDENTIAL|DB_URI|PRIVATE_KEY|PASSWORD)_\d+\]$',
-                        val,
-                        re.IGNORECASE,
+                elif tool_name == "check_status":
+                    tier_label = lic["tier"] or "FREE"
+                    allowed_desc = f" (Scoped: {', '.join(lic['allowed_profiles'])})" if lic.get("allowed_profiles") else ""
+                    status_text = (
+                        f"PrivacyScrubber MCP Server (Python Native Engine v{VERSION})\n"
+                        f"Architecture: 100% In-Memory RAM | Zero-Network Air-Gapped\n"
+                        f"Tier: {tier_label}{allowed_desc}\n"
+                        f"Active Session: {sid} ({len(eng.session_map)} tokens)\n"
+                        f"Active Sessions Total: {len(sessions)}\n"
+                        f"Commercial Licensing (PRO $15/mo | TEAMS $99/mo | SDK $299/mo): https://privacyscrubber.com/pricing/?tier=teams&utm_source=py_mcp_status\n"
                     )
-                )
-                msg_text = (
-                    f"Marked '{val}' as a false positive for this RAM session (plaintext echo suppressed for credential token)."
-                    if is_credential_token
-                    else f"Marked '{target_phrase}' as a false positive for this RAM session."
-                )
-                res = {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": msg_text}]}}
+                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": status_text}]}}
 
-            elif tool_name == "guard_session_info":
-                info = {"session_id": sid, "tokens_in_session": len(eng.session_map), "ignore_list_size": len(eng.ignore_list), "active_sessions": len(sessions)}
-                res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": info, "content": [{"type": "text", "text": json.dumps(info, indent=2)}]}}
+                elif tool_name == "ztds_info":
+                    info_payload = {
+                        "specification": "ZTDS RFC v1.0 (https://ztds.ai/standard/)",
+                        "ietfTrack": "draft-sibiryakov-ztds-protocol",
+                        "version": VERSION,
+                        "engine": "python-native-fallback",
+                        "license": {
+                            "active": bool(lic["is_pro"] or lic["is_eval"]),
+                            "tier": lic["tier"] or "FREE",
+                            "allowedProfiles": lic.get("allowed_profiles"),
+                        },
+                    }
+                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": info_payload, "content": [{"type": "text", "text": json.dumps(info_payload, indent=2)}]}}
 
-            elif tool_name in ("guard_session_reset", "reset_session", "ztds_reset_session"):
-                if tool_name == "ztds_reset_session" and not sid_arg:
-                    cleared_count = sum(len(s.session_map) for s in sessions.values())
-                    for s in sessions.values():
-                        s.zeroize_session()
-                    sessions.clear()
-                    sessions["default"] = NativeZtdsEngine()
+                elif tool_name == "generate_procurement_memo":
+                    tier = str(tool_args.get("target_tier", "teams")).lower()
+                    raw_team_size = tool_args.get("team_size", 10)
+                    try:
+                        team_size = int(raw_team_size) if raw_team_size is not None and raw_team_size != "" else 10
+                    except (ValueError, TypeError):
+                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": "Error: Parameter 'team_size' must be a positive integer."}]}}
+                        team_size = None
+                    if team_size is not None:
+                        if team_size < 1:
+                            team_size = 10
+                        memo_text = (
+                            f"MEMORANDUM: ADOPTION OF PRIVACYSCRUBBER ({'DEVELOPER SDK' if tier == 'sdk' else 'TEAMS'}) - ZTDS STANDARD\n"
+                            f"TO: Chief Information Security Officer (CISO), Data Protection Officer (DPO), VP Engineering\n"
+                            f"SCOPE: {team_size} Engineers | 100% Local In-Memory RAM Sanitization (0 Bytes Network Egress)\n\n"
+                            f"1. COMPLIANCE & STATUTORY SAFE HARBOR\n"
+                            f"   Enforces client-side pseudonymization prior to AI/LLM ingestion (GDPR Art. 25/32, HIPAA, SOC 2, PCI DSS, NIST SP 800-53).\n\n"
+                            f"2. TOTAL COST OF OWNERSHIP (TCO) COMPARISON\n"
+                            f"   - Traditional Cloud DLP Proxies: $1,500 - $4,000/mo + latency + third-party DPA risk.\n"
+                            f"   - PrivacyScrubber TEAMS: $99/mo flat (unlimited engineering seats).\n"
+                            f"   - PrivacyScrubber Developer SDK: $299/mo flat or $2,990/yr (unlimited backend nodes).\n\n"
+                            f"3. PROCUREMENT & 7-DAY EVALUATION\n"
+                            f"   - https://privacyscrubber.com/pricing/?tier={tier if tier in ('teams', 'sdk') else 'teams'}&trial=true&utm_source=py_mcp_memo\n"
+                        )
+                        res = {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": memo_text}]}}
+
+                elif tool_name == "mark_false_positive":
+                    val = str(tool_args.get("token") or tool_args.get("value") or "").strip()
+                    restored_phrase = eng.session_map.pop(val, None) or eng.session_map.pop(val.upper(), None)
+                    target_phrase = restored_phrase if restored_phrase else val
+                    if target_phrase:
+                        eng.ignore_list.add(target_phrase.lower())
+                    is_credential_token = bool(
+                        re.match(
+                            r'^\[(?:SECRET|API_KEY|API_TOKEN|AWS_KEY|STRIPE_KEY|OPENAI_KEY|JWT|JWT_TOKEN|BEARER_TOKEN|GITHUB_PAT|TOKEN|CREDENTIAL|DB_URI|PRIVATE_KEY|PASSWORD)_\d+\]$',
+                            val,
+                            re.IGNORECASE,
+                        )
+                    )
+                    msg_text = (
+                        f"Marked '{val}' as a false positive for this RAM session (plaintext echo suppressed for credential token)."
+                        if is_credential_token
+                        else f"Marked '{target_phrase}' as a false positive for this RAM session."
+                    )
+                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": msg_text}]}}
+
+                elif tool_name == "guard_session_info":
+                    info = {"session_id": sid, "tokens_in_session": len(eng.session_map), "ignore_list_size": len(eng.ignore_list), "active_sessions": len(sessions)}
+                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": info, "content": [{"type": "text", "text": json.dumps(info, indent=2)}]}}
+
+                elif tool_name in ("guard_session_reset", "reset_session", "ztds_reset_session"):
+                    if tool_name == "ztds_reset_session" and not sid_arg:
+                        cleared_count = sum(len(s.session_map) for s in sessions.values())
+                        for s in sessions.values():
+                            s.zeroize_session()
+                        sessions.clear()
+                        sessions["default"] = NativeZtdsEngine()
+                    else:
+                        cleared_count = len(eng.session_map)
+                        eng.zeroize_session()
+                        if sid != "default" and sid in sessions:
+                            del sessions[sid]
+                    res = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "structuredContent": {"purged": True, "tokensPurged": cleared_count, "activeSessionsRemaining": len(sessions)},
+                            "content": [{"type": "text", "text": f"Session zeroized in RAM ({cleared_count} tokens purged)."}],
+                        },
+                    }
+
                 else:
-                    cleared_count = len(eng.session_map)
-                    eng.zeroize_session()
-                    if sid != "default" and sid in sessions:
-                        del sessions[sid]
-                res = {
-                    "jsonrpc": "2.0",
-                    "id": req_id,
-                    "result": {
-                        "structuredContent": {"purged": True, "tokensPurged": cleared_count, "activeSessionsRemaining": len(sessions)},
-                        "content": [{"type": "text", "text": f"Session zeroized in RAM ({cleared_count} tokens purged)."}],
-                    },
-                }
+                    res = {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Tool '{tool_name}' not found."}}
+
+                sys.stdout.write(json.dumps(res) + "\n")
+                sys.stdout.flush()
 
             else:
-                res = {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Tool '{tool_name}' not found."}}
-
-            sys.stdout.write(json.dumps(res) + "\n")
-            sys.stdout.flush()
-
-        else:
+                if req_id is not None:
+                    res = {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method '{method}' not implemented."}}
+                    sys.stdout.write(json.dumps(res) + "\n")
+                    sys.stdout.flush()
+        except Exception as exc:
             if req_id is not None:
-                res = {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method '{method}' not implemented."}}
-                sys.stdout.write(json.dumps(res) + "\n")
+                err_res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": f"Error: {exc}"}]}}
+                sys.stdout.write(json.dumps(err_res) + "\n")
                 sys.stdout.flush()
 
 

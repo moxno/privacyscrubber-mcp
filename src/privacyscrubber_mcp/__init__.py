@@ -5,5 +5,5 @@ Zero-Trust Data Sanitization (ZTDS) MCP Server.
 
 from .server import main
 
-__version__ = "2.5.5"
+__version__ = "2.5.6"
 __all__ = ["main", "__version__"]

@@ -2,8 +2,8 @@
   "$schema": "https://smithery.ai/docs/config-schema.json",
   "name": "@privacyscrubber/mcp-server",
   "displayName": "PrivacyScrubber PII Masking MCP",
-  "description": "Zero-Trust Data Sanitization (ZTDS) MCP Server for Claude Desktop, Cursor, and Windsurf. Locally intercepts and redacts PII and secrets in RAM with 0 bytes egress.",
-  "version": "2.5.5",
+  "description": "Local PII & secrets firewall MCP Server for Claude, Cursor, and Windsurf. Hides sensitive data on your device with 0 bytes sent externally and restores real values locally.",
+  "version": "2.5.6",
   "build": {
     "dockerfile": "Dockerfile",
     "dockerBuildPath": "."

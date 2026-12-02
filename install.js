@@ -510,14 +510,16 @@ export async function runInstaller(rawArgs = process.argv.slice(2)) {
 
   if (options.help) {
     console.log(`
-PrivacyScrubber MCP Universal Auto-Configurator
+PrivacyScrubber MCP Installer — Hide PII & secrets before AI IDEs see them
+Zero network calls · Runs 100% locally in your machine's memory
+
 Usage:
   npx -y @privacyscrubber/mcp-server install [options]
   npx -y @privacyscrubber/mcp-server init [options]
   npx -y @privacyscrubber/mcp-server doctor [--json]
 
 Options:
-  --all           Configure all detected and standard client paths
+  --all           Configure all detected AI tools automatically
   --cursor        Configure Cursor only (~/.cursor/mcp.json)
   --claude        Configure Claude Desktop only
   --claude-code   Configure Claude Code CLI (~/.claude.json / .mcp.json)
@@ -527,18 +529,18 @@ Options:
   --codex         Configure OpenAI Codex CLI (~/.codex/config.toml)
   --windsurf      Configure Windsurf only
   --cline         Configure Cline / Roo-Code only
-  --workspace     Configure workspace paths (.cursor, .mcp.json, .vscode) & agent rules
-  --rules         Scaffold native AI agent rules (.cursor/rules/privacyscrubber.mdc, AGENTS.md)
+  --workspace     Add project configs (.cursor, .mcp.json, .vscode) & safety rules
+  --rules         Add AI agent safety rules (.cursor/rules/privacyscrubber.mdc, AGENTS.md)
   --dry-run       Preview configuration changes without writing files
-  --remove        Remove PrivacyScrubber from all target client configurations
-  -h, --help      Display this help guide
+  --remove        Remove PrivacyScrubber from all detected AI client configs
+  -h, --help      Show this help guide
 `);
     return { configured: 0 };
   }
 
   console.log('--------------------------------------------------');
-  console.log('PrivacyScrubber MCP Universal Auto-Configurator');
-  console.log('Zero-Trust Data Sanitization (ZTDS) for AI IDEs');
+  console.log('PrivacyScrubber MCP Installer — Local AI Privacy Shield');
+  console.log('Hide PII & secrets locally · 0 bytes sent to external servers');
   console.log('--------------------------------------------------\n');
 
   if (options.dryRun) {
@@ -691,21 +693,23 @@ Options:
 
   console.log('--------------------------------------------------');
   if (configuredCount > 0) {
-    console.log(`[SUMMARY] ${options.remove ? 'Cleaned' : 'Configured'} ${configuredCount} AI client(s) successfully.`);
+    console.log(`[SUMMARY] ${options.remove ? 'Removed from' : 'Configured'} ${configuredCount} AI client(s) successfully.`);
     if (!options.remove) {
-      console.log('Next step: Restart your AI IDE or Claude Desktop to activate PrivacyScrubber.');
-      console.log('\x1b[36m💼 B2B 7-Day Free Trial (TEAMS $99/mo · SDK $299/mo): npx @privacyscrubber/mcp-server trial  |  https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp_install\x1b[0m');
-      console.log('\x1b[36m📋 Generate CISO Procurement Memo:   npx @privacyscrubber/mcp-server memo\x1b[0m');
-      console.log('\x1b[33m⭐ Enjoying zero-trust privacy? Star the repo on GitHub: https://github.com/moxno/privacyscrubber-mcp\x1b[0m');
-      console.log('\x1b[90m   One-click CLI: gh repo star moxno/privacyscrubber-mcp && gh repo star moxno/ztds.ai\x1b[0m');
-      console.log('\x1b[90m   Feedback / Report missed entity: https://privacyscrubber.com/uninstall/?mode=feedback&src=mcp\x1b[0m');
+      console.log('Next steps:');
+      console.log('  1. Restart your AI IDE or Claude Desktop to load PrivacyScrubber.');
+      console.log('  2. Verify local setup anytime: npx @privacyscrubber/mcp-server doctor');
+      console.log('\x1b[36m[TRIAL] 7-Day Free B2B Trial (TEAMS $99/mo · SDK $299/mo): npx @privacyscrubber/mcp-server trial | https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp_install\x1b[0m');
+      console.log('\x1b[36m[MEMO]  CISO Approval & ROI Memo: npx @privacyscrubber/mcp-server memo\x1b[0m');
+      console.log('\x1b[33m[GITHUB] Protecting your keys? Star the repo: https://github.com/moxno/privacyscrubber-mcp\x1b[0m');
+      console.log('\x1b[90m         CLI: gh repo star moxno/privacyscrubber-mcp && gh repo star moxno/ztds.ai\x1b[0m');
+      console.log('\x1b[90m         Report a missed pattern or feedback: https://privacyscrubber.com/uninstall/?mode=feedback&src=mcp\x1b[0m');
       if (!options.dryRun) {
         await promptGitHubStarIfInteractive();
       }
     } else {
       console.log('\n[FEEDBACK] Why did you remove PrivacyScrubber MCP? (1-click instant log — no form typing):');
       console.log('  - Setup / IDE issue:      https://privacyscrubber.com/uninstall/?src=mcp&reason=setup');
-      console.log('  - Detection / Accuracy:   https://privacyscrubber.com/uninstall/?src=mcp&reason=accuracy');
+      console.log('  - Wrong match / Accuracy: https://privacyscrubber.com/uninstall/?src=mcp&reason=accuracy');
       console.log('  - Free limit / Pricing:   https://privacyscrubber.com/uninstall/?src=mcp&reason=limit');
       console.log('  - General feedback:       https://privacyscrubber.com/uninstall/?mode=feedback&src=mcp');
     }
@@ -714,8 +718,8 @@ Options:
     if (options.remove) {
       console.log('[FEEDBACK] Share why you uninstalled (1-click): https://privacyscrubber.com/uninstall/?src=mcp');
     } else {
-      console.log('Tip: Run with --all or specify client directly (--cursor, --claude, --windsurf).');
-      console.log('⭐ GitHub Repository: https://github.com/moxno/privacyscrubber-mcp');
+      console.log('Tip: Run with --all or target a client directly (--cursor, --claude, --windsurf).');
+      console.log('[GITHUB] https://github.com/moxno/privacyscrubber-mcp');
     }
   }
   console.log('--------------------------------------------------\n');
@@ -915,7 +919,7 @@ export async function runDoctor(opts = {}) {
   let licenseValid = false;
   let licenseTier = 'FREE';
   let licenseStatus = 'free';
-  let licenseDetail = 'Free Tier (15k General / 5k Specialized trial quota; set PRIVACYSCRUBBER_KEY for PRO/TEAMS/SDK)';
+  let licenseDetail = 'Free Tier (15k chars General / 5k chars Industry trial; set PRIVACYSCRUBBER_KEY for unlimited)';
   if (rawKey) {
     try {
       let lm;

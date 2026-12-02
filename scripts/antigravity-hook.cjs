@@ -6,20 +6,22 @@ const path = require("path");
 const MAX_STDIN_BYTES = 1024 * 1024;
 
 const SENSITIVE_FILE_RX =
-  /(?:^|\/)(?:\.env(?:\.[a-zA-Z0-9._-]+)?|id_rsa(?:\.[a-z0-9]+)?|id_ed25519(?:\.[a-z0-9]+)?|id_ecdsa(?:\.[a-z0-9]+)?|id_dsa(?:\.[a-z0-9]+)?|.*\.pem|.*\.key|.*\.p12|.*\.pfx|.*\.jks|.*\.keystore|.*\.kdbx|\.aws\/credentials|\.aws\/config|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|application_default_credentials\.json|.*service[-_]?account.*\.json|.*credentials.*\.json|terraform\.tfstate(?:\.backup)?|.*\.tfvars(?:\.json)?|.*secret.*\.(?:json|ya?ml|env|txt|toml)|license\.key)$/i;
+  /(?:^|\/)(?:\.env(?:\.[a-zA-Z0-9._-]+)?|\.en[?*\[]|\.env[*?\[]|\.e[?*\[]v|\.\?nv|\*\.env|id_rsa(?:\.[a-z0-9]+)?|id_rs[?*\[]|id_ed25519(?:\.[a-z0-9]+)?|id_ed2551[?*\[]|id_ecdsa(?:\.[a-z0-9]+)?|id_ecds[?*\[]|id_dsa(?:\.[a-z0-9]+)?|.*\.pem|.*\.key|.*\.p12|.*\.pfx|.*\.jks|.*\.keystore|.*\.kdbx|\.aws\/(?:credentials|config|[*?\[]+)|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|\.pgpass|\.my\.cnf|application_default_credentials\.json|.*service[-_]?account.*\.json|.*credentials.*\.json|(?:.*)?terraform\.tfstate(?:\.backup)?|\*\.tfstate|.*\.tfvars(?:\.json)?|\.vault-token|.*secret.*\.(?:json|ya?ml|env|txt|toml)|license\.key)$/i;
 
 const SAFE_TEMPLATE_RX = /\.(?:example|sample|template|dist|schema)(?:\.json)?$/i;
+const INVISIBLE_CHARS_RX = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD]/g;
+const SAFE_CMD_TEMPLATE_TOKEN_RX = /(?:^|(?<=[\s"'`=<,;:|&(\[]))[^\s"'`;|&<>()]*(?:\.(?:example|sample|template|dist|schema)(?:\.json)?)(?=$|[\s"'`;|&>,)\]])/gi;
 
 const SHELL_READER_CMD_RX =
-  /(?:^|[;&|`(]\s*)(?:env\s+|sudo\s+|timeout\s+\S+\s+)?(?:cat|head|tail|less|more|bat|nl|tac|rev|od|xxd|hexdump|strings|base64|base32|openssl|gpg|sed|awk|grep|egrep|fgrep|rg|ripgrep|jq|yq|cp|mv|scp|rsync|tar|zip|curl|wget)\b[^\n|;&`)]*(?:(?:^|[\s"'=/])\.env(?:\.[a-zA-Z0-9_-]+)?\b|id_rsa|id_ed25519|id_ecdsa|\.pem\b|\.key\b|\.p12\b|\.pfx\b|\.aws\/credentials|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|credentials\.json|terraform\.tfstate|\.tfvars\b|license\.key|\bsecrets?\.(?:json|ya?ml|env|txt|toml)\b)/i;
+  /(?:^|[;&|`(]\s*)(?:env\s+|sudo\s+|timeout\s+\S+\s+)?(?:cat|type|head|tail|less|more|bat|nl|tac|rev|od|xxd|hexdump|strings|base64|base32|openssl|gpg|sed|awk|grep|egrep|fgrep|rg|ripgrep|jq|yq|cp|mv|scp|rsync|tar|zip|unzip|curl|wget)\b[^\n|;&`)]*(?:(?:^|[\s"'=/])\.env(?:\.[a-zA-Z0-9_-]+)?\b|\.en[?*\[][^\s;|&\n]*|\.e[?*\[ ]v[^\s;|&\n]*|\.\?nv\b|\.env[*?\[][^\s;|&\n]*|\*\.env\b|id_rsa|id_rs[?*\[][^\s;|&\n]*|id_ed25519|id_ed2551[?*\[][^\s;|&\n]*|id_ecdsa|id_ecds[?*\[][^\s;|&\n]*|(?:[^\s"'`|;&>]+|\*)\.(?:pem|key|p12|pfx)\b|\.aws\/credentials|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|credentials\.json|terraform\.tfstate|\.tfvars\b|license\.key|\bsecrets?\.(?:json|ya?ml|env|txt|toml)\b)/i;
 
 const SHELL_ENV_DUMP_RX =
-  /(?:^|[;&|`(]\s*)(?:printenv|env\s*(?:$|[|;&])|export\s+-p|aws\s+configure\s+(?:get|export-credentials)|gcloud\s+auth\s+print-access-token|gh\s+auth\s+token|(?:source|\.)\s+[^\n|;&]*\.env\b)|<\s*[^\s|;&]*\.env\b/i;
+  /(?:^|[;&|`(]\s*)(?:printenv|env\s*(?:$|[|;&])|export\s+-p|aws\s+configure\s+(?:get|export-credentials)|gcloud\s+auth\s+print-access-token|gh\s+auth\s+token|(?:source|\.)\s+[^\n|;&]*\.env\b)|(?<!<)<\s*(?!<)[^\s|;&]*\.env\b/i;
 
-const SHELL_GIT_BLOB_RX = /\bgit\s+(?:show|cat-file|grep)\b[^\n|;&]*\.env\b/i;
+const SHELL_GIT_BLOB_RX = /\bgit\s+(?:show|diff|cat-file|grep)\b[^\n|;&]*\.env\b/i;
 
 const SHELL_INLINE_INTERP_RX =
-  /(?:^|[;&|`(]\s*)(?:python3?|node|ruby|perl|php|sh|bash|zsh)\b[^\n|;&]*(?:\.env\b|id_rsa|id_ed25519|id_ecdsa|\.pem\b|\.aws\/credentials|\.kube\/config|\.git-credentials|terraform\.tfstate|license\.key)/i;
+  /(?:^|[;&|`(]\s*)(?:python3?|node|ruby|perl|php|sh|bash|zsh)\b[^\n|;&]*(?:\.env\b|\.en[?*\[]|id_rsa|id_rs[?*\[]|id_ed25519|id_ecdsa|\.pem\b|\.key\b|\.aws\/credentials|\.kube\/config|\.git-credentials|terraform\.tfstate|license\.key)/i;
 
 function respond(obj) {
   process.stdout.write(JSON.stringify(obj) + "\n");
@@ -27,9 +29,30 @@ function respond(obj) {
 }
 
 function normalizeCandidatePath(rawPath) {
-  const slashNorm = String(rawPath || "").trim().replace(/\\/g, "/");
+  let cleaned = String(rawPath || "").replace(INVISIBLE_CHARS_RX, "").trim();
+  try { cleaned = cleaned.normalize("NFKC"); } catch (_) {}
+  const slashNorm = cleaned.replace(/\\/g, "/");
   if (!slashNorm) return "";
   return path.posix.normalize(slashNorm);
+}
+
+function normalizeShellCommandForScan(rawCmd) {
+  let s = String(rawCmd || "").replace(INVISIBLE_CHARS_RX, "");
+  try { s = s.normalize("NFKC"); } catch (_) {}
+  // Decode ANSI-C $'...' hex/octal escapes before quote stripping
+  s = s.replace(/\$'((?:[^'\\]|\\.)*)'/g, (_m, inner) => {
+    return inner
+      .replace(/\\x([0-9a-fA-F]{2})/g, (__m, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\([0-7]{1,3})/g, (__m, oct) => String.fromCharCode(parseInt(oct, 8)))
+      .replace(/\\(.)/g, "$1");
+  });
+  s = s.replace(/\$"((?:[^"\\]|\\.)*)"/g, "$1");
+  // Unescape backslash-split commands/paths (\cat, \.e\nv)
+  s = s.replace(/(^|[\s;&|(`])\\([a-zA-Z.])/g, "$1$2");
+  // Strip quote-split tokens (.e'n'v -> .env, c"a"t -> cat)
+  s = s.replace(/['"]/g, "");
+  s = s.replace(SAFE_CMD_TEMPLATE_TOKEN_RX, "__SAFE_TEMPLATE__");
+  return s;
 }
 
 function isSensitiveFile(rawPath) {
@@ -99,7 +122,8 @@ function evaluatePayload(raw) {
   }
 
   if (isShellTool) {
-    const candidateCmd = String(args.CommandLine || args.command || args.cmd || "").trim();
+    const rawCmd = String(args.CommandLine || args.command || args.cmd || "").trim();
+    const candidateCmd = normalizeShellCommandForScan(rawCmd);
     if (
       candidateCmd &&
       (SHELL_READER_CMD_RX.test(candidateCmd) ||

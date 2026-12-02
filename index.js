@@ -109,17 +109,17 @@ const allowExposeUnmaskRpc = rawCliArgs.includes('--unsafe-expose-unmask-rpc') |
 const allowExecUnmask = rawCliArgs.includes('--allow-exec-unmask') || process.env.PRIVACYSCRUBBER_ALLOW_EXEC_UNMASK === '1';
 
 if (rawCliArgs.includes('--help') || rawCliArgs.includes('-h') || rawCliArgs.includes('help')) {
-  console.log(`PrivacyScrubber MCP Server v${MCP_VERSION} — Zero-Trust Data Sanitization (ZTDS)`);
+  console.log(`PrivacyScrubber MCP Server v${MCP_VERSION} — Local AI Firewall (Hide PII & Secrets Before LLMs See Them)`);
   console.log('\nUsage:');
-  console.log('  npx @privacyscrubber/mcp-server                  Start MCP stdio server (default toolset: agent)');
-  console.log('  npx @privacyscrubber/mcp-server --toolset=<mode> Select exposed tools: core (5), agent (12, default), ztds (5), full (27)');
-  console.log('  npx @privacyscrubber/mcp-server --unsafe-expose-unmask-rpc  Expose guard_unmask_args (agent: 13, full: 28)');
-  console.log('  npx @privacyscrubber/mcp-server doctor           Run diagnostics (Node, engine, MCP RPC, hooks, license, IDE configs)');
-  console.log('  npx @privacyscrubber/mcp-server --wrap <cmd>     Transparent ZTDS proxy for any 3rd-party MCP server');
-  console.log('  npx @privacyscrubber/mcp-server init             Auto-configure Claude, Cursor, Windsurf, Cline, Codex');
-  console.log('  npx @privacyscrubber/mcp-server uninstall        Remove from IDE configurations');
-  console.log('  npx @privacyscrubber/mcp-server trial            Request 7-day B2B TEAMS/SDK evaluation key');
-  console.log('  npx @privacyscrubber/mcp-server memo             Generate 1-page CISO/VP procurement & ROI memo');
+  console.log('  npx @privacyscrubber/mcp-server                  Start local MCP server over stdio (default toolset: agent)');
+  console.log('  npx @privacyscrubber/mcp-server --toolset=<mode> Choose exposed tools: core (5), agent (12, default), ztds (5), full (27)');
+  console.log('  npx @privacyscrubber/mcp-server --unsafe-expose-unmask-rpc  Allow direct tool-argument unmasking (agent: 13, full: 28)');
+  console.log('  npx @privacyscrubber/mcp-server doctor           Verify local setup (Node, engine, MCP RPC, hooks, license, IDE configs)');
+  console.log('  npx @privacyscrubber/mcp-server --wrap <cmd>     Wrap any 3rd-party MCP server with automatic local PII/secret masking');
+  console.log('  npx @privacyscrubber/mcp-server init             Auto-configure Claude, Cursor, Windsurf, Cline, Zed, Codex');
+  console.log('  npx @privacyscrubber/mcp-server uninstall        Remove from AI IDE configurations');
+  console.log('  npx @privacyscrubber/mcp-server trial            Start a free 7-day B2B TEAMS/SDK trial');
+  console.log('  npx @privacyscrubber/mcp-server memo             Generate a 1-page CISO/VP approval & ROI memo');
   console.log('  npx @privacyscrubber/mcp-server star             Star PrivacyScrubber & ZTDS on GitHub');
   console.log('\nEnvironment:');
   console.log('  PRIVACYSCRUBBER_TOOLSET=core|agent|ztds|full     Override default toolset (default: agent)');
@@ -134,20 +134,20 @@ if (rawCliArgs.includes('--star') || rawCliArgs.includes('star')) {
 }
 if (rawCliArgs.includes('--trial') || rawCliArgs.includes('trial')) {
   console.log('\n======================================================================');
-  console.log('  PrivacyScrubber B2B 7-Day Evaluation Key (TEAMS & Developer SDK)');
+  console.log('  PrivacyScrubber 7-Day Free B2B Trial (TEAMS & Developer SDK)');
   console.log('======================================================================');
   console.log('Unlock all 30 Specialized Industry Profiles, 30+ DevOps Secret');
-  console.log('Detectors, PDF/XLSX scrubbing, and unlimited daily requests.');
+  console.log('Detectors, PDF/DOCX/XLSX protection, and unlimited daily requests.');
   console.log('');
-  console.log('  1. Instant 7-Day B2B Trial (No credit card required):');
+  console.log('  1. Start Instant 7-Day B2B Trial (No credit card required):');
   console.log('     https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp_cli&utm_medium=trial_cmd');
   console.log('');
-  console.log('  2. Commercial Tiers:');
+  console.log('  2. Upgrade Anytime:');
   console.log('     - TEAMS ($99/mo flat, unlimited seats):  https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_cli');
   console.log('     - Developer SDK ($299/mo, backend/RAG):  https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_cli');
   console.log('     - Solo PRO ($15/mo or $110 Lifetime):    https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_cli');
   console.log('');
-  console.log('  3. Need CISO / VP Engineering budget approval?');
+  console.log('  3. Need budget or CISO approval?');
   console.log('     Run: npx @privacyscrubber/mcp-server memo');
   console.log('======================================================================\n');
   process.exit(0);
@@ -293,7 +293,7 @@ export function resolveRequestedProfile(args, defaultProfile = 'General') {
   return candidate;
 }
 
-const PROFILE_PARAM_DESCRIPTION = "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 30 specialized industry profiles (5,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'.";
+const PROFILE_PARAM_DESCRIPTION = "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'.";
 
 const SECTOR_PARAM_DESCRIPTION = "Optional alias for 'profile'. The industry sector or compliance vertical to apply (e.g. 'medical', 'finance', 'legal', 'dev', 'hr', 'accounting', 'security', 'compliance', 'underwriting', 'telecom').";
 
@@ -796,21 +796,143 @@ export class StreamingDetokenizer {
     let lastOpenAIChunk = null;
     let lastResponsesDeltaChunk = null;
     let lastAnthropicDeltaChunk = null;
+    let lastAnthropicJsonChunk = null;
+    const toolCallDetoks = new Map();
+    const responsesJsonDetoks = new Map();
+    let anthropicJsonDetok = null;
+    let cachedJsonMap = null;
+    let cachedJsonSig = null;
+
+    const getJsonEscapedMap = () => {
+      const sig = computeTokenMapSignature(this.tokenMap);
+      if (!cachedJsonMap || cachedJsonSig !== sig) {
+        const out = {};
+        for (const [k, v] of Object.entries(this.tokenMap || {})) {
+          out[k] = JSON.stringify(String(v ?? '')).slice(1, -1);
+        }
+        cachedJsonMap = out;
+        cachedJsonSig = sig;
+      }
+      return cachedJsonMap;
+    };
+
+    const getMapDetok = (store, key) => {
+      let d = store.get(key);
+      const jMap = getJsonEscapedMap();
+      if (!d) {
+        d = { detok: new StreamingDetokenizer(jMap, this.options), lastChunk: null, lastEntry: null };
+        store.set(key, d);
+      } else {
+        d.detok.updateTokenMap(jMap);
+      }
+      return d;
+    };
+
     for await (const chunk of asyncIterable) {
       if (chunk === null || chunk === undefined) continue;
-      if (chunk.choices && Array.isArray(chunk.choices) && chunk.choices[0]?.delta?.content !== undefined) {
-        lastOpenAIChunk = chunk;
-        const delta = chunk.choices[0].delta.content;
-        if (typeof delta === 'string') {
-          const restored = this.feed(delta);
-          if (restored) {
-            const clonedChoices = chunk.choices.map((c, idx) =>
-              idx === 0 ? { ...c, delta: { ...c.delta, content: restored } } : c
-            );
-            yield { ...chunk, choices: clonedChoices };
-          }
-        } else {
+      if (chunk && typeof chunk === 'object' && Array.isArray(chunk.choices)) {
+        const choice0 = chunk.choices[0];
+        if (!choice0 || typeof choice0 !== 'object') {
           yield chunk;
+          continue;
+        }
+        let nextChoice = choice0;
+        let choiceModified = false;
+        let suppressChunk = false;
+        const d = choice0.delta;
+
+        if (d && typeof d === 'object') {
+          let nextDelta = d;
+          let deltaModified = false;
+
+          if (typeof d.content === 'string') {
+            lastOpenAIChunk = chunk;
+            const restored = this.feed(d.content);
+            if (restored) {
+              nextDelta = { ...nextDelta, content: restored };
+              deltaModified = true;
+            } else if (!Array.isArray(d.tool_calls) && !choice0.finish_reason && !d.role) {
+              suppressChunk = true;
+            }
+          }
+
+          if (!suppressChunk && Array.isArray(d.tool_calls)) {
+            const nextToolCalls = [];
+            for (let i = 0; i < d.tool_calls.length; i++) {
+              const tc = d.tool_calls[i];
+              if (!tc || typeof tc !== 'object') {
+                nextToolCalls.push(tc);
+                continue;
+              }
+              if (tc.function && typeof tc.function.arguments === 'string') {
+                const idxKey = tc.index !== undefined ? tc.index : i;
+                const entry = getMapDetok(toolCallDetoks, idxKey);
+                entry.lastChunk = chunk;
+                entry.lastEntry = tc;
+                const restoredArgs = entry.detok.feed(tc.function.arguments);
+                if (restoredArgs || tc.id || tc.type || tc.function.name || d.tool_calls.length > 1) {
+                  nextToolCalls.push({
+                    ...tc,
+                    function: { ...tc.function, arguments: restoredArgs }
+                  });
+                }
+              } else {
+                nextToolCalls.push(tc);
+              }
+            }
+            if (nextToolCalls.length > 0) {
+              nextDelta = { ...nextDelta, tool_calls: nextToolCalls };
+              deltaModified = true;
+            } else if (typeof d.content !== 'string' && !choice0.finish_reason) {
+              suppressChunk = true;
+            }
+          }
+
+          if (deltaModified) {
+            nextChoice = { ...nextChoice, delta: nextDelta };
+            choiceModified = true;
+          }
+        }
+
+        if (choice0.finish_reason) {
+          const remContent = this.flush();
+          if (remContent) {
+            const baseChunk = lastOpenAIChunk || chunk;
+            const clonedChoices = baseChunk.choices.map((c, idx) =>
+              idx === 0 ? { ...c, finish_reason: null, delta: { content: remContent } } : c
+            );
+            yield { ...baseChunk, choices: clonedChoices };
+          }
+          for (const [idxKey, entry] of toolCallDetoks.entries()) {
+            const remArgs = entry.detok.flush();
+            if (remArgs) {
+              const baseChunk = entry.lastChunk || chunk;
+              const tcTemplate = entry.lastEntry || {};
+              yield {
+                ...baseChunk,
+                choices: [{
+                  index: 0,
+                  finish_reason: null,
+                  delta: {
+                    tool_calls: [{
+                      index: typeof idxKey === 'number' ? idxKey : 0,
+                      function: { arguments: remArgs },
+                      ...(tcTemplate.id ? { id: tcTemplate.id } : {})
+                    }]
+                  }
+                }]
+              };
+            }
+          }
+        }
+
+        if (!suppressChunk) {
+          if (choiceModified) {
+            const clonedChoices = chunk.choices.map((c, idx) => idx === 0 ? nextChoice : c);
+            yield { ...chunk, choices: clonedChoices };
+          } else {
+            yield chunk;
+          }
         }
         continue;
       }
@@ -832,6 +954,31 @@ export class StreamingDetokenizer {
           yield { ...chunk, text: this.replacer(chunk.text) };
           continue;
         }
+        if (chunk.type === 'response.function_call_arguments.delta' && typeof chunk.delta === 'string') {
+          const key = chunk.item_id || chunk.output_index || 0;
+          const entry = getMapDetok(responsesJsonDetoks, key);
+          entry.lastChunk = chunk;
+          const restored = entry.detok.feed(chunk.delta);
+          if (restored) {
+            yield { ...chunk, delta: restored };
+          }
+          continue;
+        }
+        if (chunk.type === 'response.function_call_arguments.done') {
+          const key = chunk.item_id || chunk.output_index || 0;
+          const entry = responsesJsonDetoks.get(key);
+          if (entry) {
+            const remaining = entry.detok.flush();
+            if (remaining && entry.lastChunk) {
+              yield { ...entry.lastChunk, delta: remaining };
+            }
+          }
+          if (typeof chunk.arguments === 'string') {
+            const jsonReplacer = buildStreamReplacer(getJsonEscapedMap(), this.options);
+            yield { ...chunk, arguments: jsonReplacer(chunk.arguments) };
+            continue;
+          }
+        }
         yield chunk;
         continue;
       }
@@ -852,10 +999,31 @@ export class StreamingDetokenizer {
           }
           continue;
         }
-        if ((chunk.type === 'content_block_stop' || chunk.type === 'message_stop') && this.pendingBuffer) {
-          const remaining = this.flush();
-          if (remaining && lastAnthropicDeltaChunk) {
-            yield { ...lastAnthropicDeltaChunk, delta: { ...lastAnthropicDeltaChunk.delta, text: remaining } };
+        if (chunk.type === 'content_block_delta' && chunk.delta && chunk.delta.type === 'input_json_delta' && typeof chunk.delta.partial_json === 'string') {
+          lastAnthropicJsonChunk = chunk;
+          if (!anthropicJsonDetok) {
+            anthropicJsonDetok = new StreamingDetokenizer(getJsonEscapedMap(), this.options);
+          } else {
+            anthropicJsonDetok.updateTokenMap(getJsonEscapedMap());
+          }
+          const restored = anthropicJsonDetok.feed(chunk.delta.partial_json);
+          if (restored) {
+            yield { ...chunk, delta: { ...chunk.delta, partial_json: restored } };
+          }
+          continue;
+        }
+        if (chunk.type === 'content_block_stop' || chunk.type === 'message_stop') {
+          if (this.pendingBuffer) {
+            const remaining = this.flush();
+            if (remaining && lastAnthropicDeltaChunk) {
+              yield { ...lastAnthropicDeltaChunk, delta: { ...lastAnthropicDeltaChunk.delta, text: remaining } };
+            }
+          }
+          if (anthropicJsonDetok && anthropicJsonDetok.pendingBuffer) {
+            const remJson = anthropicJsonDetok.flush();
+            if (remJson && lastAnthropicJsonChunk) {
+              yield { ...lastAnthropicJsonChunk, delta: { ...lastAnthropicJsonChunk.delta, partial_json: remJson } };
+            }
           }
         }
         yield chunk;
@@ -892,6 +1060,39 @@ export class StreamingDetokenizer {
         yield { ...lastAnthropicDeltaChunk, delta: { ...lastAnthropicDeltaChunk.delta, text: finalChunk } };
       } else {
         yield finalChunk;
+      }
+    }
+    for (const [idxKey, entry] of toolCallDetoks.entries()) {
+      const remArgs = entry.detok.flush();
+      if (remArgs) {
+        const baseChunk = entry.lastChunk || {};
+        const tcTemplate = entry.lastEntry || {};
+        yield {
+          ...baseChunk,
+          choices: [{
+            index: 0,
+            finish_reason: null,
+            delta: {
+              tool_calls: [{
+                index: typeof idxKey === 'number' ? idxKey : 0,
+                function: { arguments: remArgs },
+                ...(tcTemplate.id ? { id: tcTemplate.id } : {})
+              }]
+            }
+          }]
+        };
+      }
+    }
+    for (const [, entry] of responsesJsonDetoks.entries()) {
+      const rem = entry.detok.flush();
+      if (rem && entry.lastChunk) {
+        yield { ...entry.lastChunk, delta: rem };
+      }
+    }
+    if (anthropicJsonDetok && anthropicJsonDetok.pendingBuffer) {
+      const remJson = anthropicJsonDetok.flush();
+      if (remJson && lastAnthropicJsonChunk) {
+        yield { ...lastAnthropicJsonChunk, delta: { ...lastAnthropicJsonChunk.delta, partial_json: remJson } };
       }
     }
   }
@@ -1027,7 +1228,7 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'Slack / Discord Incoming Webhook URL', regex: /\bhttps:\/\/(?:hooks\.slack\.com\/services\/T[A-Z0-9_]+\/B[A-Z0-9_]+\/[A-Za-z0-9_-]+|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{60,70})\b/gi, label: 'SECRET' },
     { name: 'Azure Connection String / SAS Token', regex: /(?:DefaultEndpointsProtocol=https?;AccountName=[^;\s"']+;AccountKey=[A-Za-z0-9+/=]{20,}(?:;EndpointSuffix=[^;\s"']+)?|Endpoint=sb:\/\/[^;\s"']+;SharedAccessKeyName=[^;\s"']+;SharedAccessKey=[A-Za-z0-9+/=]{16,}|\bSharedAccessSignature=sr=[^\s"']+&sig=[A-Za-z0-9%/+=]{16,}|\bAccountKey=[A-Za-z0-9+/=]{40,88}==)/gi, label: 'SECRET' },
     { name: 'Database Connection URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql):\/\/[^\s"']+/gi, label: 'DB_URI' },
-    { name: 'Embedded Credentials URI', regex: /\b(?:h(?:tt|xx)ps?|s?f(?:t|x)p|wss?):\/\/[a-zA-Z0-9_.%+-]+:[^\s/@:"']+@[a-zA-Z0-9_.-]+(?:(?:\[\.\]|\(\.\))[a-zA-Z0-9_.-]+)*(?::\d+)?(?:\/[^\s"']*)?/gi, label: 'SECRET' },
+    { name: 'Embedded Credentials URI', regex: /\b(?:h(?:tt|xx)ps?|s?f(?:t|x)p|wss?):\/\/[a-zA-Z0-9_.%+-]+:[^\s/:"']+@[a-zA-Z0-9_.-]+(?:(?:\[\.\]|\(\.\))[a-zA-Z0-9_.-]+)*(?::\d+)?(?:\/[^\s"']*)?/gi, label: 'SECRET' },
     { name: 'URL Query Parameter Secret', regex: /(?<=[?&](?:api_key|apikey|access_token|client_secret|auth_token|token|secret|password|private_key)=)[^\s"'\x26#)>]{8,}/gi, label: 'SECRET' },
     { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"']+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"']{6,}["']?)/gi, label: 'SECRET' },
     { name: 'HTTP API Key Header', regex: /\b(?:X-API-Key|X-Amz-Security-Token|X-Functions-Key|X-Shopify-Access-Token|X-Auth-Token|Api-Key)\s*:\s*["']?[A-Za-z0-9_.\-~+/=]{12,}["']?/gi, label: 'SECRET' },
@@ -1528,11 +1729,11 @@ function buildDailyLimitBlockedResponse(limitStatus = null) {
       content: [{
         type: "text",
         text: [
-          `Error: Free tier daily limit exhausted (${FREE_TIER_DAILY_LIMIT} requests) and your 7-Day B2B Pilot Key has EXPIRED (${lic.error}).`,
+          `Daily Free limit reached (${FREE_TIER_DAILY_LIMIT} requests) and your 7-Day B2B Trial Key expired (${lic.error}).`,
           ``,
-          `[1] Convert Pilot to Commercial TEAMS ($99/mo flat, unlimited seats) or Developer SDK ($299/mo, unlimited backend nodes):`,
+          `[1] Unlock unlimited access with TEAMS ($99/mo flat, unlimited seats) or Developer SDK ($299/mo flat):`,
           `    https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=pilot_expired&utm_campaign=pilot_conversion`,
-          `[2] Convert to Solo Developer PRO ($15/mo or $110 Lifetime):`,
+          `[2] Solo PRO ($15/mo or $110 Lifetime):`,
           `    https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp&utm_medium=pilot_expired&utm_campaign=pro_upgrade`
         ].join('\n')
       }]
@@ -1543,13 +1744,13 @@ function buildDailyLimitBlockedResponse(limitStatus = null) {
     content: [{
       type: "text",
       text: [
-        `Error: Free tier daily limit exhausted (${FREE_TIER_DAILY_LIMIT} requests). Please set your PRIVACYSCRUBBER_KEY to continue.`,
+        `Daily Free limit reached (${FREE_TIER_DAILY_LIMIT} requests today). Set PRIVACYSCRUBBER_KEY for unlimited requests.`,
         ``,
-        `[1] 7-Day Free B2B Evaluation Key (No credit card required):`,
+        `[1] Start Instant 7-Day Free B2B Trial (no credit card required):`,
         `    https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp&utm_medium=daily_limit&utm_campaign=b2b_trial`,
-        `[2] TEAMS ($99/mo flat, unlimited seats) & Developer SDK ($299/mo, unlimited backend nodes):`,
+        `[2] TEAMS ($99/mo flat, unlimited seats) & Developer SDK ($299/mo, backend/RAG):`,
         `    https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=daily_limit&utm_campaign=teams_upgrade`,
-        `[3] Solo Developer PRO ($15/mo or $110 Lifetime):`,
+        `[3] Solo PRO ($15/mo or $110 Lifetime):`,
         `    https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp&utm_medium=daily_limit&utm_campaign=pro_upgrade`
       ].join('\n')
     }]
@@ -1874,17 +2075,17 @@ function formatAuditReceipt(telemetry, compact = false, wasTruncated = false, ch
 
   if (isVerbose) {
     const truncationLine = wasTruncated
-      ? `> * **Notice:** Input truncated to ${charLimit.toLocaleString()} chars (Free Tier Limit). Upgrade to PRO ($15/mo or $110 Lifetime), TEAMS ($99/mo) or Developer SDK ($299/mo): [privacyscrubber.com/pricing](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=truncation&utm_campaign=teams_upgrade)\n`
+      ? `> * **Notice:** Input truncated to ${charLimit.toLocaleString()} chars on the Free tier. Unlock unlimited text with PRO ($15/mo or $110 Lifetime), TEAMS ($99/mo flat) or Developer SDK ($299/mo): [privacyscrubber.com/pricing](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=truncation&utm_campaign=teams_upgrade)\n`
       : '';
     if (telemetry.totalCount === 0) {
       return `\n\n> **PrivacyScrubber Audit Receipt**: CLEAN (ZERO PII DETECTED)\n${truncationLine}`;
     }
-    return `\n\n> **PrivacyScrubber Audit Receipt**\n> * **Risk Level:** ${telemetry.riskLevel}\n> * **Framework References (informational):** ${telemetry.frameworksList.join(', ')}\n> * **Tokens Masked:** ${telemetry.totalCount} (${entitiesList})\n> * **Network Egress:** 0 bytes (Local RAM)\n${truncationLine}`;
+    return `\n\n> **PrivacyScrubber Audit Receipt**\n> * **Risk Level:** ${telemetry.riskLevel}\n> * **Framework References (informational):** ${telemetry.frameworksList.join(', ')}\n> * **Tokens Masked:** ${telemetry.totalCount} (${entitiesList})\n> * **Sent Externally:** 0 bytes (100% on your device)\n${truncationLine}`;
   }
 
   const breakdownPart = entitiesList ? ` (${entitiesList})` : '';
   const truncPart = wasTruncated
-    ? ` | Notice: Input truncated to ${charLimit.toLocaleString()} chars (Free Tier Limit) — https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=truncation&utm_campaign=teams_upgrade`
+    ? ` | Input truncated to ${charLimit.toLocaleString()} chars (Free tier) — unlock unlimited: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=truncation&utm_campaign=teams_upgrade`
     : '';
   return `\n\n> [PrivacyScrubber Audit Receipt | ZTDS: ${telemetry.riskLevel} | ${telemetry.totalCount} masked${breakdownPart} | 0 bytes egress${truncPart}]`;
 }
@@ -2348,9 +2549,9 @@ const server = new Server(
 const ALL_TOOLS = [
       {
         name: "audit_context",
-        description: "STEP 0 (Pre-Flight): Non-destructive security inspection of raw prompts or document chunks before sending to LLMs. Evaluates PII, secrets, risk severity (CLEAN, LOW, MODERATE, CRITICAL), and triggered regulatory frameworks (GDPR, HIPAA, SOC 2, PCI DSS) with zero text mutation.",
+        description: "STEP 0 (Pre-Flight Check): Scans text, prompts, or code for hidden PII and leaked keys without changing the text. Reports risk severity (CLEAN, LOW, MODERATE, CRITICAL) and triggered compliance frameworks.",
         annotations: {
-          title: "Audit Context for PII & Secrets",
+          title: "Scan Text for PII & Secrets",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -2361,7 +2562,7 @@ const ALL_TOOLS = [
           properties: {
             text: {
               type: "string",
-              description: "The raw text, code, prompt, or logs to audit."
+              description: "The text, code, prompt, or logs to scan."
             },
             profile: {
               type: "string",
@@ -2382,9 +2583,9 @@ const ALL_TOOLS = [
       },
       {
         name: "sanitize_text",
-        description: "STEP 1: Call this first. You MUST NOT process raw user data before calling this. Locally scrubs PII, secrets, and credentials (like API keys, passwords, emails, phones, names) from code, logs, or text. Replaces them with safe placeholders (e.g., [EMAIL_1], [API_KEY_1]). Keep your data secure before passing it to any LLM. Supports General and all 30 specialized industry profiles in RAM session map. (For in-code backend services or RAG vector pipelines outside of MCP, use '@privacyscrubber/sdk': npm i @privacyscrubber/sdk)",
+        description: "STEP 1: Call this first before sending user text, code, or logs to an LLM. Hides PII, API keys, and passwords on your device with safe tags (like [EMAIL_1] and [API_KEY_1]) while keeping real values in local memory. (For backend apps or RAG pipelines outside MCP, use npm i @privacyscrubber/sdk)",
         annotations: {
-          title: "Sanitize Text in Local RAM",
+          title: "Hide Private Info & Keys Locally",
           readOnlyHint: false,
           destructiveHint: false,
           idempotentHint: true,
@@ -2395,7 +2596,7 @@ const ALL_TOOLS = [
           properties: {
             text: {
               type: "string",
-              description: "The raw text, code, or logs to sanitize."
+              description: "The text, code, or logs to protect."
             },
             profile: {
               type: "string",
@@ -2407,20 +2608,20 @@ const ALL_TOOLS = [
             },
             compact: {
               type: "boolean",
-              description: "Optional. When true, returns a compact 1-line audit summary saving token overhead in AI IDEs (Cursor, Claude Desktop)."
+              description: "Optional. Return a compact 1-line receipt summary to save context tokens in AI IDEs."
             },
             verbose_receipt: {
               type: "boolean",
-              description: "Optional. When true, returns a detailed multi-line audit receipt breakdown."
+              description: "Optional. Return a detailed multi-line compliance receipt breakdown."
             },
             ignore_list: {
               type: "array",
               items: { type: "string" },
-              description: "Optional list of plaintext values to skip during detection (false positives from previous scrubs). These values will also be persisted in the session ignore list for all future calls."
+              description: "Optional list of words or values to keep visible (not hidden) for this and future calls in the session."
             },
             session_id: {
               type: "string",
-              description: "Optional session ID for multi-agent isolation (e.g. Cursor task vs Claude Desktop). Defaults to 'default'."
+              description: "Optional session ID to isolate separate agents or tasks. Defaults to 'default'."
             }
           },
           required: ["text"]
@@ -2428,9 +2629,9 @@ const ALL_TOOLS = [
       },
       {
         name: "reveal_text",
-        description: "STEP 3: Call this last. You MUST pass your final generated response through this tool to restore tokens (e.g., [EMAIL_1]) back with the original private data from the local volatile RAM-only session map before showing it to the user. Supports both standard batch mode and real-time streaming mode (stream: true).",
+        description: "STEP 3: Call this last on your final answer to swap safe placeholder tags (like [EMAIL_1]) back with the real values stored in local memory before showing it to the user. Supports batch and live streaming (stream: true).",
         annotations: {
-          title: "Restore Tokens in Local RAM",
+          title: "Restore Real Values Locally",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -2660,9 +2861,9 @@ const ALL_TOOLS = [
       },
       {
         name: "mark_false_positive",
-        description: "Marks a previously detected token as a false positive. The original plaintext value will be excluded from all future sanitize_text calls in this session. Returns the restored original value and updated ignore list size.",
+        description: "Keep a specific word or value visible: marks a hidden tag so that its original value stays unhidden for the rest of this session, and returns the original text and updated skip-list count.",
         annotations: {
-          title: "Mark Token as False Positive",
+          title: "Keep Word Visible (Skip Next Time)",
           readOnlyHint: false,
           destructiveHint: true,
           idempotentHint: false,
@@ -2673,11 +2874,11 @@ const ALL_TOOLS = [
           properties: {
             token: {
               type: "string",
-              description: "The token to mark as false positive (e.g., '[NAME_1]', '[EMAIL_2]')."
+              description: "The placeholder tag whose original value should stay visible (e.g., '[NAME_1]', '[EMAIL_2]')."
             },
             session_id: {
               type: "string",
-              description: "Optional session ID for multi-agent isolation. Defaults to 'default'."
+              description: "Optional session ID to isolate tasks. Defaults to 'default'."
             }
           },
           required: ["token"]
@@ -2685,9 +2886,9 @@ const ALL_TOOLS = [
       },
       {
         name: "check_status",
-        description: "Returns the current PrivacyScrubber MCP tier, session usage, available profiles, and PRO upgrade instructions. Call this to see your license status or get setup help.",
+        description: "Shows your current PrivacyScrubber MCP plan (Free, PRO, TEAMS), daily requests used, active privacy profiles, and how to unlock unlimited use.",
         annotations: {
-          title: "Check MCP License & Session Status",
+          title: "Check Plan & Session Status",
           readOnlyHint: true,
           destructiveHint: false,
           idempotentHint: true,
@@ -2701,7 +2902,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_exec",
-        description: "Zero-Trust Agentic Guard: Safely executes a shell/terminal command locally in isolated process, sanitizes stdout and stderr in volatile RAM, tokenizes any API keys, credentials, database URIs, or PII before sending output to LLM. Maps original values in memory for safe local restoration.",
+        description: "Runs a local shell command safely and hides any printed API keys, passwords, database URLs, or personal data on your device before the AI sees the terminal output.",
         annotations: {
           title: "Guard Shell Command Execution",
           readOnlyHint: false,
@@ -2750,7 +2951,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_read_file",
-        description: "Zero-Trust Agentic Guard: Preferred over native file read tools. Reads any sensitive local file (.env, config, credentials, source code, database dumps, .docx, .pdf, .xlsx, .eml, .rtf), sanitizes all credentials and PII in volatile RAM, and returns safe tokenized content for AI agent context.",
+        description: "Preferred over native file reads for sensitive files: reads .env, configs, source code, database dumps, DOCX, PDF, XLSX, EML, or RTF locally and hides all keys and personal info in memory before returning safe placeholders to the AI.",
         annotations: {
           title: "Guard Local File Read",
           readOnlyHint: false,
@@ -2791,7 +2992,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_git_diff",
-        description: "Zero-Trust Agentic Guard: Inspects unstaged or staged git diffs locally, sanitizes any newly added or modified credentials, tokens, or PII in RAM, and returns safe diff for AI commit generation or code review.",
+        description: "Inspects unstaged or staged git changes locally and hides any added or modified secrets, tokens, or personal data in local memory before AI code review or commit drafting.",
         annotations: {
           title: "Guard Git Diff Inspection",
           readOnlyHint: false,
@@ -2832,7 +3033,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_apply_patch",
-        description: "Zero-Trust Agentic Guard: Reverses token placeholders ([API_KEY_1], [SECRET_1]) in AI-generated code or text, restores authentic values from local volatile RAM, and writes real content directly to target file on disk. Remote LLM never learns actual secrets.",
+        description: "Replaces safe placeholders ([API_KEY_1], [SECRET_1]) in AI-written code or text back with authentic values from local memory and saves directly to disk — the remote AI never sees your real secrets.",
         annotations: {
           title: "Guard Apply Unmasked Patch to Disk",
           readOnlyHint: false,
@@ -2865,7 +3066,7 @@ const ALL_TOOLS = [
       },
       {
         name: "create_agent_rules",
-        description: "Zero-Trust Agentic Guard: Scaffolds CISO-grade AI Agent Rules in workspace (.cursor/rules/privacyscrubber.mdc, .cursorrules, .windsurfrules, CLAUDE.md, AGENTS.md, .github/copilot-instructions.md, .clinerules). Guides autonomous agents to route all file reads, git diffs, and shell commands through PrivacyScrubber Guard tools.",
+        description: "Sets up automatic AI safety rules (.cursor/rules/privacyscrubber.mdc, .cursorrules, .windsurfrules, CLAUDE.md, AGENTS.md, .github/copilot-instructions.md, .clinerules) so coding agents route files, git diffs, and shell output through PrivacyScrubber Guard automatically.",
         annotations: {
           title: "Scaffold AI Agent Security Rules",
           readOnlyHint: false,
@@ -2887,6 +3088,10 @@ const ALL_TOOLS = [
             workspace_dir: {
               type: "string",
               description: "Target workspace root directory. Defaults to current directory."
+            },
+            include_hooks: {
+              type: "boolean",
+              description: "Whether to install IDE pre-read/pre-exec guard hooks for supported editors (Cursor, Claude Code). Defaults to true."
             }
           },
           required: []
@@ -2894,7 +3099,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_unmask_args",
-        description: "Zero-Trust Agentic Guard: Detokenizes parameters, JSON objects, or arguments in local RAM before dispatching to local tools or APIs without sending cleartext secrets back to the LLM.",
+        description: "Restores hidden placeholders in parameters, JSON payloads, or tool arguments locally in memory right before running a local tool or API — real secrets stay off the LLM.",
         annotations: {
           title: "Unmask Tool Arguments in Local RAM",
           readOnlyHint: true,
@@ -2918,7 +3123,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_session_info",
-        description: "Zero-Trust Agentic Guard: Returns diagnostic metrics on active in-memory sessions, token counts, and memory footprint with zero plaintext leakage.",
+        description: "Shows protected item counts and local memory usage for active sessions — never reveals any real secrets or personal data.",
         annotations: {
           title: "Inspect RAM Session Diagnostics",
           readOnlyHint: true,
@@ -2939,7 +3144,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_session_reset",
-        description: "Zero-Trust Agentic Guard: Explicitly purges the in-memory token map for a specific session_id or all sessions upon agent task completion.",
+        description: "Clears all real-to-placeholder mappings from local memory for a finished task or all active sessions.",
         annotations: {
           title: "Reset RAM Session Token Map",
           readOnlyHint: false,
@@ -2964,7 +3169,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_rag_chunk",
-        description: "Zero-Trust Agentic Guard: Sanitizes an array of document chunks or knowledge base records before sending to embedding models or vector databases (Chroma, Pinecone, Qdrant). Keeps authentic data in local RAM with zero network leakage.",
+        description: "Hides personal data and keys across document chunks before indexing them into embedding models or vector databases (Chroma, Pinecone, Qdrant) — originals stay on your device.",
         annotations: {
           title: "Sanitize RAG Document Chunks",
           readOnlyHint: false,
@@ -3015,7 +3220,7 @@ const ALL_TOOLS = [
       },
       {
         name: "guard_rag_restore",
-        description: "Zero-Trust Agentic Guard: Re-hydrates retrieved vector search results or chunks by restoring token placeholders with authentic data from the volatile RAM session before presenting to the user.",
+        description: "Restores original details inside retrieved RAG search chunks from local memory before showing the final answer to the user.",
         annotations: {
           title: "Restore RAG Vector Search Results",
           readOnlyHint: true,
@@ -3096,7 +3301,7 @@ const ALL_TOOLS = [
       },
       {
         name: "generate_procurement_memo",
-        description: "Zero-Trust Enterprise Procurement: Generates an executive-ready Procurement & ROI Memorandum for Chief Information Security Officers (CISO), Data Protection Officers (DPO), and VP of Engineering. Compares TCO of traditional Cloud DLP ($1.5k–$4k/mo) vs PrivacyScrubber TEAMS ($99/mo flat) or Developer SDK ($299/mo flat), citing statutory frameworks (GDPR Art. 4/28, HIPAA §164.514, SOC 2 Type II, PCI DSS v4.0, NIST SP 800-53, EU AI Act Art. 50).",
+        description: "Generates an executive 1-page Approval & ROI Memo for CISOs, DPOs, and Engineering VPs comparing Cloud DLP ($1.5k–$4k/mo) vs PrivacyScrubber TEAMS ($99/mo flat) or Developer SDK ($299/mo flat), citing GDPR Art. 4/28, HIPAA §164.514, SOC 2 Type II, PCI DSS v4.0, NIST SP 800-53, and EU AI Act Art. 50.",
         annotations: {
           title: "Generate CISO Procurement & ROI Memo",
           readOnlyHint: true,
@@ -3247,8 +3452,8 @@ const ALL_TOOLS = [
       },
       {
         name: "ztds_reset_session",
-        title: "Purge In-Memory Session Token Mappings (ZTDS RFC v1.0)",
-        description: "Irreversibly zeroizes volatile in-memory surrogate token mappings for a specific sessionId or all active sessions.",
+        title: "Clear In-Memory Session Token Mappings (ZTDS RFC v1.0)",
+        description: "Immediately clears stored placeholder-to-real mappings from local memory for a specific sessionId or all active sessions.",
         annotations: {
           title: "Purge In-Memory Session Token Mappings",
           readOnlyHint: false,
@@ -4678,7 +4883,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       let isAutoElevated = false;
 
       const CODE_EXTENSIONS = new Set(['.js', '.ts', '.jsx', '.tsx', '.py', '.go', '.rs', '.java', '.rb', '.php', '.cs', '.sh', '.bash', '.zsh', '.env', '.yaml', '.yml', '.toml', '.sql']);
-      const DEV_HEURISTIC_REGEX = /(?:AKIA[0-9A-Z]{16}|ghp_[a-zA-Z0-9]{36}|sk-[a-zA-Z0-9]{20,}|-----BEGIN (?:RSA )?PRIVATE KEY-----|Bearer\s+eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+|(?:postgres|postgresql|mysql|mongodb|redis):\/\/[^\s"'>]+|export\s+(?:AWS_|DATABASE_|API_KEY|SECRET)|const\s+\w+\s*=\s*require\(|import\s+.*\s+from\s+['"])/i;
 
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
       if (!isAdvanced && canElevateDev && (CODE_EXTENSIONS.has(ext) || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
@@ -4946,12 +5150,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const tier = license.isPro ? (license.type || 'PRO') : (license.isEval ? 'EVAL' : 'FREE');
       const profileList = license.isPro
         ? (license.allowedProfiles
-            ? `Scoped profiles active: ${license.allowedProfiles.join(', ')}`
-            : 'All 30 specialized profiles active (General, Dev, Medical, Legal, Finance, HR...)')
+            ? `Licensed profiles active: ${license.allowedProfiles.join(', ')}`
+            : 'All 30 industry privacy profiles active (General, Dev, Medical, Legal, Finance, HR...)')
         : (license.isEval
-            ? 'Baseline Universal (General) active (15k chars; vertical profiles require Commercial TEAMS/SDK)'
-            : 'All 30 profiles active (5k quota) - PRO unlocks unlimited');
-      const sizeLimit = license.isPro ? 'Unlimited' : (license.isEval ? '15,000 char (General / Universal)' : '15,000 char (General) / 5,000 char (Industry)');
+            ? 'General Protection active (15,000 chars; 30 industry profiles require Commercial TEAMS/SDK)'
+            : 'All 30 profiles included (5,000-char industry trial; PRO unlocks unlimited)');
+      const sizeLimit = license.isPro ? 'Unlimited' : (license.isEval ? '15,000 chars (General)' : '15,000 chars (General) / 5,000 chars (Industry trial)');
 
       const configPath = resolveConfigPath();
       let rulesStatus = '';
@@ -5151,7 +5355,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             filesWithIssues++;
             const counts = {};
             Object.keys(localSessionMap).forEach(token => {
-              const match = token.match(/^\[([A-Z_]+)_\d+\]$/);
+              const match = token.match(/^\[([A-Za-z0-9_]+)_\d+\]$/);
               if (match) {
                 counts[match[1]] = (counts[match[1]] || 0) + 1;
               }
@@ -5253,10 +5457,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       let stderr = '';
       let exitCode = 0;
 
+      const parsedTimeout = Number(timeout_ms);
+      const safeTimeout = Number.isFinite(parsedTimeout) ? Math.min(Math.max(parsedTimeout, 1000), 60000) : 15000;
+
       try {
         stdout = execSync(rawExecutableCommand, {
           cwd: execCwd,
-          timeout: Math.min(Math.max(timeout_ms, 1000), 60000),
+          timeout: safeTimeout,
           maxBuffer: 10 * 1024 * 1024,
           encoding: 'utf8',
           stdio: ['pipe', 'pipe', 'pipe']
@@ -5819,6 +6026,15 @@ Before reading sensitive files, running terminal commands that may print credent
 
       function unmaskRecursive(val) {
         if (typeof val === 'string') {
+          const trimmed = val.trim();
+          if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+            try {
+              const parsed = JSON.parse(trimmed);
+              if (parsed && typeof parsed === 'object') {
+                return JSON.stringify(unmaskRecursive(parsed));
+              }
+            } catch (_) {}
+          }
           return reverseTokens(val, targetSession);
         }
         if (val === null || typeof val !== 'object') return val;
@@ -6278,14 +6494,13 @@ Before reading sensitive files, running terminal commands that may print credent
     }
 
     if (name === "generate_procurement_memo") {
-      const {
-        target_tier = "teams",
-        app_name = "Internal AI IDE Toolchain & Workflows",
-        developer = "Engineering / AI Platform Team",
-        team_size = 10,
-        estimated_volume = "50M - 500M characters/month",
-        format = "markdown"
-      } = args || {};
+      const a = args || {};
+      const target_tier = a.target_tier !== undefined ? a.target_tier : (a.targetTier !== undefined ? a.targetTier : "teams");
+      const app_name = a.app_name !== undefined ? a.app_name : (a.appName !== undefined ? a.appName : "Internal AI IDE Toolchain & Workflows");
+      const developer = a.developer !== undefined ? a.developer : "Engineering / AI Platform Team";
+      const team_size = a.team_size !== undefined ? a.team_size : (a.teamSize !== undefined ? a.teamSize : 10);
+      const estimated_volume = a.estimated_volume !== undefined ? a.estimated_volume : (a.estimatedVolume !== undefined ? a.estimatedVolume : "50M - 500M characters/month");
+      const format = a.format !== undefined ? a.format : "markdown";
 
       const memo = generateProcurementMemo({
         targetTier: target_tier,

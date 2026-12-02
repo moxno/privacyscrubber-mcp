@@ -28,7 +28,7 @@ const cmdIndex = args.indexOf("--");
 
 if (args.includes("--version") || args.includes("-v")) {
   const pkgPath = path.resolve(__dirname, './package.json');
-  let version = '2.5.5';
+  let version = '2.5.6';
   try { version = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version; } catch (_) {}
   console.log(`ps-guard / pii-masking-run v${version} (PrivacyScrubber MCP)`);
   process.exit(0);
@@ -77,37 +77,37 @@ const hasCommand = (cmdIndex !== -1 && args.slice(cmdIndex + 1).length > 0) || w
 const hasStdin = !process.stdin.isTTY;
 
 if (args.includes("-h") || args.includes("--help") || (!hasCommand && !isDiffMode && !isRulesMode && !isHookMode && !isWrapMode && !isRestoreMode && !hasStdin)) {
-  console.log("PrivacyScrubber CLI & Agentic Guard: ps-guard / pii-masking-run");
+  console.log("PrivacyScrubber CLI & Agentic Guard (ps-guard) — Hide secrets & PII before AI sees them");
   console.log("\nUsage:");
-  console.log("  npx ps-guard [options] -- <command> [args...]");
-  console.log("  npx ps-guard --wrap [options] [--] <mcp-server-cmd> [args...]");
-  console.log("  cat <file> | npx ps-guard [options]");
-  console.log("  npx ps-guard --diff [--staged] [options]");
-  console.log("  npx ps-guard --restore --token-map <file|json> [options]");
-  console.log("  npx ps-guard --rules [targets]");
-  console.log("  npx ps-guard --hook               (Claude Code & Cursor IDE PreToolUse / beforeReadFile hook)");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard [options] -- <command> [args...]        Hide secrets in command output on your device");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --wrap [options] [--] <mcp-cmd> [args...] Protect any 3rd-party MCP server locally");
+  console.log("  cat <file> | npx -y -p @privacyscrubber/mcp-server ps-guard [options]                   Hide private info from piped text or files");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --diff [--staged] [options]              Hide secrets in git diff before AI review");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --restore --token-map <file|json>        Restore real values from saved token map");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --rules [targets]                        Add AI safety rules for Cursor/Windsurf/Claude");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --hook                                   IDE pre-read / pre-shell security hook (stdin)");
   console.log("\nOptions:");
-  console.log("  --wrap            Transparent JSON-RPC 2.0 stdio proxy for any 3rd-party MCP server");
-  console.log("  --profile <name>  Specify detection profile (e.g. General, Dev, Medical, Legal, HR)");
-  console.log("  --key <licKey>    PrivacyScrubber PRO License Key");
-  console.log("  --json            Output structured JSON (scrubbedText, tokenMap, count, telemetry)");
-  console.log("  --restore         Restore original values from --token-map <file|json>");
-  console.log("  --token-map <src> JSON string or file path containing token-to-value map");
-  console.log("  --diff            Sanitize git diff output before committing or sending to AI");
-  console.log("  --staged          Use staged git changes with --diff");
-  console.log("  --rules [targets] Generate AI agent rules (.cursorrules, .windsurfrules, CLAUDE.md, copilot, cline)");
-  console.log("  --hook            Evaluate IDE lifecycle hook JSON from stdin (Claude Code & Cursor)");
-  console.log("  -q, --quiet       Suppress stderr proof telemetry");
-  console.log("  -v, --version     Print version");
+  console.log("  --wrap            Transparent local firewall proxy for any 3rd-party MCP server");
+  console.log("  --profile <name>  Choose privacy profile (General, Dev, Medical, Legal, HR, etc.)");
+  console.log("  --key <licKey>    PrivacyScrubber PRO or TEAMS license key");
+  console.log("  --json            Return structured JSON (scrubbedText, tokenMap, count, telemetry)");
+  console.log("  --restore         Restore real values using --token-map <file|json>");
+  console.log("  --token-map <src> Path or inline JSON string mapping placeholder tags to real values");
+  console.log("  --diff            Hide secrets & PII in git diff output before AI sees it");
+  console.log("  --staged          Check staged git changes only (use with --diff)");
+  console.log("  --rules [targets] Create AI agent safety rules (.cursorrules, .windsurfrules, CLAUDE.md, copilot, cline)");
+  console.log("  --hook            Evaluate IDE hook JSON from stdin (Claude Code & Cursor)");
+  console.log("  -q, --quiet       Hide stderr status notices");
+  console.log("  -v, --version     Show version");
   console.log("  -h, --help        Show this help screen");
-  console.log("\nExamples:");
-  console.log("  npx ps-guard -- cat database-dump.sql");
-  console.log("  npx ps-guard --wrap -- npx -y @modelcontextprotocol/server-postgres postgresql://localhost/mydb");
-  console.log("  npx ps-guard --profile dev -- npm test");
-  console.log("  cat .env | npx ps-guard --profile dev --json");
-  console.log("  cat ai_reply.txt | npx ps-guard --restore --token-map map.json");
-  console.log("  npx ps-guard --diff --staged");
-  console.log("  npx ps-guard --rules cursor,windsurf");
+  console.log("\nExamples (or run bare 'ps-guard' after npm i -g @privacyscrubber/mcp-server):");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard -- cat database-dump.sql");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --wrap -- npx -y @modelcontextprotocol/server-postgres postgresql://localhost/mydb");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --profile dev -- npm test");
+  console.log("  cat .env | npx -y -p @privacyscrubber/mcp-server ps-guard --profile dev --json");
+  console.log("  cat ai_reply.txt | npx -y -p @privacyscrubber/mcp-server ps-guard --restore --token-map map.json");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --diff --staged");
+  console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard --rules cursor,windsurf");
   process.exit(0);
 }
 
@@ -135,7 +135,7 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'Slack / Discord Incoming Webhook URL', regex: /\bhttps:\/\/(?:hooks\.slack\.com\/services\/T[A-Z0-9_]+\/B[A-Z0-9_]+\/[A-Za-z0-9_-]+|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{60,70})\b/gi, label: 'SECRET' },
     { name: 'Azure Connection String / SAS Token', regex: /(?:DefaultEndpointsProtocol=https?;AccountName=[^;\s"']+;AccountKey=[A-Za-z0-9+/=]{20,}(?:;EndpointSuffix=[^;\s"']+)?|Endpoint=sb:\/\/[^;\s"']+;SharedAccessKeyName=[^;\s"']+;SharedAccessKey=[A-Za-z0-9+/=]{16,}|\bSharedAccessSignature=sr=[^\s"']+&sig=[A-Za-z0-9%/+=]{16,}|\bAccountKey=[A-Za-z0-9+/=]{40,88}==)/gi, label: 'SECRET' },
     { name: 'Database Connection URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql):\/\/[^\s"']+/gi, label: 'DB_URI' },
-    { name: 'Embedded Credentials URI', regex: /\b(?:h(?:tt|xx)ps?|s?f(?:t|x)p|wss?):\/\/[a-zA-Z0-9_.%+-]+:[^\s/@:"']+@[a-zA-Z0-9_.-]+(?:(?:\[\.\]|\(\.\))[a-zA-Z0-9_.-]+)*(?::\d+)?(?:\/[^\s"']*)?/gi, label: 'SECRET' },
+    { name: 'Embedded Credentials URI', regex: /\b(?:h(?:tt|xx)ps?|s?f(?:t|x)p|wss?):\/\/[a-zA-Z0-9_.%+-]+:[^\s/:"']+@[a-zA-Z0-9_.-]+(?:(?:\[\.\]|\(\.\))[a-zA-Z0-9_.-]+)*(?::\d+)?(?:\/[^\s"']*)?/gi, label: 'SECRET' },
     { name: 'URL Query Parameter Secret', regex: /(?<=[?&](?:api_key|apikey|access_token|client_secret|auth_token|token|secret|password|private_key)=)[^\s"'\x26#)>]{8,}/gi, label: 'SECRET' },
     { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"']+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"']{6,}["']?)/gi, label: 'SECRET' },
     { name: 'HTTP API Key Header', regex: /\b(?:X-API-Key|X-Amz-Security-Token|X-Functions-Key|X-Shopify-Access-Token|X-Auth-Token|Api-Key)\s*:\s*["']?[A-Za-z0-9_.\-~+/=]{12,}["']?/gi, label: 'SECRET' },
@@ -285,15 +285,43 @@ if (isHookMode) {
     return false;
   };
 
+  const findEmbeddedSensitiveFile = (text) => {
+    if (!text || typeof text !== 'string') return null;
+    const norm = normalizeHookText(text).trim();
+    if (!norm) return null;
+    if (SENSITIVE_FILE_RX.test(norm) && !SAFE_TEMPLATE_RX.test(norm)) {
+      return path.basename(norm);
+    }
+    const tokens = norm.split(/[\s,;|&=<>]+/);
+    for (const rawTok of tokens) {
+      const tok = rawTok.replace(/^['"`(\[]+|['"`)\]]+$/g, '');
+      if (!tok || tok.length > 512) continue;
+      if (SENSITIVE_FILE_RX.test(tok) && !SAFE_TEMPLATE_RX.test(tok)) {
+        return path.basename(tok);
+      }
+    }
+    return null;
+  };
+
   const inspectMcpValue = (node, keyName = '', depth = 0, seen = new Set()) => {
     if (depth > 20 || node === null || node === undefined) return null;
     if (typeof node === 'string') {
       const trimmed = normalizeHookText(node).trim();
       if (!trimmed) return null;
-      if (SENSITIVE_FILE_RX.test(trimmed) && !SAFE_TEMPLATE_RX.test(trimmed)) {
-        return { kind: 'file', detail: path.basename(trimmed) };
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && typeof parsed === 'object') {
+            const nestedHit = inspectMcpValue(parsed, keyName, depth + 1, seen);
+            if (nestedHit) return nestedHit;
+          }
+        } catch (_) {}
       }
-      if (/^(?:command|cmd|CommandLine)$/i.test(keyName) && isSensitiveShellCommand(trimmed)) {
+      const embeddedFile = findEmbeddedSensitiveFile(trimmed);
+      if (embeddedFile) {
+        return { kind: 'file', detail: embeddedFile };
+      }
+      if (isSensitiveShellCommand(trimmed)) {
         return { kind: 'command', detail: trimmed.slice(0, 60) };
       }
       const secretRule = findFirstDevOpsSecret(node);
@@ -425,6 +453,14 @@ if (isHookMode) {
             const reason = `Blocked by PrivacyScrubber ZTDS policy: Sensitive attachment '${path.basename(attPath)}' cannot be submitted raw. Call 'guard_read_file' or 'sanitize_file' instead.`;
             emitCursorDeny(`[PrivacyScrubber ZTDS] Sensitive attachment ${path.basename(attPath)} blocked.`, reason, { continue: false });
           }
+          const inlineAttText = att?.content ?? att?.text ?? att?.data;
+          if (typeof inlineAttText === 'string' && inlineAttText.trim()) {
+            const attSecretHit = findFirstDevOpsSecret(inlineAttText);
+            if (attSecretHit) {
+              const reason = `Blocked by PrivacyScrubber ZTDS policy: Raw credential (${attSecretHit.name}) detected in attachment content. Tokenize via PrivacyScrubber ('sanitize_text') before submitting to cloud LLM.`;
+              emitCursorDeny(`[PrivacyScrubber ZTDS] Attachment blocked: detected raw ${attSecretHit.name}.`, reason, { continue: false });
+            }
+          }
         }
       }
       process.stdout.write(JSON.stringify({ permission: "allow", continue: true }) + "\n");
@@ -452,8 +488,9 @@ if (isHookMode) {
       (!toolName && (payload.file_path !== undefined || payload.command !== undefined || payload.attachments !== undefined || payload.prompt !== undefined));
 
     const isSearchTool = /^(?:Grep|grep|grep_search|search_files|Search|ripgrep|Ripgrep|Glob|find_by_name)$/i.test(toolName);
-    const isReadTool = isSearchTool ||
-      /^(?:Read|View|read_file|view_file|ReadFile|Edit|Write|MultiEdit|edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|NotebookRead)$/i.test(toolName) ||
+    const isWriteTool = /^(?:Write|Edit|MultiEdit|write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|NotebookEdit)$/i.test(toolName);
+    const isReadTool = isSearchTool || isWriteTool ||
+      /^(?:Read|View|read_file|view_file|ReadFile|NotebookRead)$/i.test(toolName) ||
       /^beforeReadFile$/i.test(eventName) ||
       (!toolName && Boolean(candidatePath));
     const isShellTool = /^(?:Bash|Execute|Shell|run_command|run_terminal_cmd|execute_command)$/i.test(toolName) ||
@@ -514,12 +551,68 @@ if (isHookMode) {
       emitPreToolDeny(eventName, reason);
     }
 
+    if (isWriteTool) {
+      const scanWriteContent = (node, depth = 0, seen = new Set()) => {
+        if (depth > 15 || node === null || node === undefined) return null;
+        if (typeof node === 'string') return findFirstDevOpsSecret(node);
+        if (typeof node === 'object') {
+          if (seen.has(node)) return null;
+          seen.add(node);
+          if (Array.isArray(node)) {
+            for (const item of node) {
+              const hit = scanWriteContent(item, depth + 1, seen);
+              if (hit) return hit;
+            }
+            return null;
+          }
+          for (const v of Object.values(node)) {
+            const hit = scanWriteContent(v, depth + 1, seen);
+            if (hit) return hit;
+          }
+        }
+        return null;
+      };
+      const writeSecretHit = scanWriteContent([
+        toolInput.content,
+        toolInput.new_string,
+        toolInput.Replacement,
+        toolInput.ReplacementContent,
+        toolInput.CodeContent,
+        toolInput.edits,
+        toolInput.ReplacementChunks,
+        toolInput.new_source,
+        payload.content,
+        payload.new_string
+      ]);
+      if (writeSecretHit) {
+        const reason = `Blocked by PrivacyScrubber ZTDS policy: Raw credential (${writeSecretHit.name}) detected in ${toolName || 'Write/Edit'} payload. Tokenize via PrivacyScrubber ('sanitize_text') before persisting or sending to cloud LLM.`;
+        if (isCursorEvent) {
+          emitCursorDeny(`[PrivacyScrubber ZTDS] Write blocked: detected raw ${writeSecretHit.name}.`, reason);
+        }
+        emitPreToolDeny(eventName, reason);
+      }
+    }
+
     if (isShellTool && candidateCmd && isSensitiveShellCommand(candidateCmd)) {
       const reason = `Blocked by PrivacyScrubber ZTDS policy: Shell command exposing raw credentials ('${candidateCmd.slice(0, 60)}') is prohibited. Call the PrivacyScrubber MCP tool 'guard_exec' instead so stdout/stderr are sanitized in local RAM.`;
       if (isCursorEvent) {
         emitCursorDeny(`[PrivacyScrubber ZTDS] Shell command exposing raw credentials blocked.`, reason);
       }
       emitPreToolDeny(eventName, reason);
+    }
+
+    if (!isReadTool && !isShellTool && !isWriteTool && toolName && !PRIVACYSCRUBBER_LOCAL_TOOLS_RX.test(toolName)) {
+      const hit = inspectMcpValue(toolInput) ||
+        (candidatePath && SENSITIVE_FILE_RX.test(candidatePath) && !SAFE_TEMPLATE_RX.test(candidatePath)
+          ? { kind: 'file', detail: path.basename(candidatePath) }
+          : null);
+      if (hit) {
+        const reason = `Blocked by PrivacyScrubber ZTDS policy: Tool '${toolName}' attempted to pass sensitive ${hit.kind} ('${hit.detail}'). Route through PrivacyScrubber RAM guard tools instead.`;
+        if (isCursorEvent) {
+          emitCursorDeny(`[PrivacyScrubber ZTDS] Tool call '${toolName}' blocked (${hit.kind}: ${hit.detail}).`, reason, { continue: false });
+        }
+        emitPreToolDeny(eventName, reason);
+      }
     }
 
     process.stdout.write(JSON.stringify({ permission: "allow", continue: true }) + "\n");
@@ -1898,19 +1991,57 @@ function extractRpcIdFromPreview(headStr, tailStr) {
 // Mode 2.5: Transparent MCP JSON-RPC 2.0 Stdio Proxy Wrapper (--wrap)
 if (isWrapMode) {
   if (wrapCommandArgs.length === 0) {
-    console.error('Error: --wrap requires an upstream MCP server command (e.g. npx ps-guard --wrap -- npx -y @modelcontextprotocol/server-postgres ...)');
+    console.error('Error: --wrap requires an upstream MCP server command (e.g. npx -y -p @privacyscrubber/mcp-server ps-guard --wrap -- npx -y @modelcontextprotocol/server-postgres ...)');
     process.exit(1);
   }
 
   const SKIP_SANITIZE_KEYS = new Set([
-    'jsonrpc', 'id', 'method', 'type', 'mimeType', 'uri', 'name', 'role',
+    'jsonrpc', 'id', 'method', 'type', 'mimeType', 'role',
     'protocolVersion', 'cursor', 'nextCursor', 'isError', 'version'
   ]);
+  const SCHEMA_LISTING_METHODS = new Set([
+    'initialize', 'tools/list', 'prompts/list', 'resources/templates/list'
+  ]);
+  const SAFE_SCHEMA_RESULT_KEYS = new Set([
+    'tools', 'prompts', 'resourceTemplates', 'protocolVersion',
+    'capabilities', 'serverInfo', 'nextCursor', 'instructions', '_meta'
+  ]);
+  const MAX_PENDING_WRAP_REQUESTS = 4096;
+  const pendingWrapRequests = new Map();
+
+  const makeWrapReqKey = (id) => `${typeof id}:${String(id)}`;
+  const recordPendingWrapRequest = (id, method) => {
+    if (id === undefined || id === null || typeof method !== 'string' || !method) return;
+    const key = makeWrapReqKey(id);
+    if (pendingWrapRequests.has(key)) pendingWrapRequests.delete(key);
+    while (pendingWrapRequests.size >= MAX_PENDING_WRAP_REQUESTS) {
+      const oldestKey = pendingWrapRequests.keys().next().value;
+      pendingWrapRequests.delete(oldestKey);
+    }
+    pendingWrapRequests.set(key, method);
+  };
+  const consumePendingWrapRequest = (id) => {
+    if (id === undefined || id === null) return undefined;
+    const key = makeWrapReqKey(id);
+    if (!pendingWrapRequests.has(key)) return undefined;
+    const method = pendingWrapRequests.get(key);
+    pendingWrapRequests.delete(key);
+    return method;
+  };
 
   const deepDetokenizeParams = (node, depth = 0) => {
     if (depth > 20 || node === null || node === undefined) return node;
     if (typeof node === 'string') {
       if (Object.keys(localSessionMap).length === 0) return node;
+      const trimmed = node.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && typeof parsed === 'object') {
+            return JSON.stringify(deepDetokenizeParams(parsed, depth + 1));
+          }
+        } catch (_) {}
+      }
       const res = PrivacyScrubberCore.unscrubText(node, localSessionMap);
       return (res && typeof res.restoredText === 'string') ? res.restoredText : node;
     }
@@ -1933,6 +2064,15 @@ if (isWrapMode) {
     if (typeof node === 'string') {
       const skip = strictErrorMode ? (keyName === 'jsonrpc' || keyName === 'id' || keyName === 'code') : SKIP_SANITIZE_KEYS.has(keyName);
       if (skip || node.length < 4) return node;
+      const trimmed = node.trim();
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        try {
+          const parsed = JSON.parse(trimmed);
+          if (parsed && typeof parsed === 'object') {
+            return JSON.stringify(deepSanitizeResult(parsed, keyName, depth + 1, strictErrorMode));
+          }
+        } catch (_) {}
+      }
       return performSanitization(node);
     }
     if (Array.isArray(node)) {
@@ -1942,7 +2082,7 @@ if (isWrapMode) {
       const out = {};
       for (const [k, v] of Object.entries(node)) {
         if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-        if (!strictErrorMode && (k === 'inputSchema' || k === 'outputSchema' || k === 'capabilities' || k === 'serverInfo' || k === '_meta')) {
+        if (!strictErrorMode && (k === 'inputSchema' || k === 'outputSchema' || k === 'capabilities' || k === 'serverInfo')) {
           out[k] = v;
         } else {
           out[k] = deepSanitizeResult(v, k, depth + 1, strictErrorMode);
@@ -1992,6 +2132,77 @@ if (isWrapMode) {
     }) + '\n');
   };
 
+  const processClientRpcMessage = (msg) => {
+    if (!msg || typeof msg !== 'object') return { msg, modified: false };
+    recordPendingWrapRequest(msg.id, msg.method);
+    if (msg.params && (msg.method === 'tools/call' || msg.method === 'prompts/get' || msg.method === 'resources/read')) {
+      return { msg: { ...msg, params: deepDetokenizeParams(msg.params) }, modified: true };
+    }
+    return { msg, modified: false };
+  };
+
+  const processUpstreamRpcMessage = (msg) => {
+    if (!msg || typeof msg !== 'object') return msg;
+    const reqMethod = consumePendingWrapRequest(msg.id);
+    const hasResultObj = Boolean(msg.result && typeof msg.result === 'object');
+    let isSchemaListing = false;
+    if (hasResultObj) {
+      if (reqMethod !== undefined) {
+        isSchemaListing = SCHEMA_LISTING_METHODS.has(reqMethod);
+      } else {
+        const resultKeys = Object.keys(msg.result);
+        const hasSchemaKey = Array.isArray(msg.result.tools) ||
+          Array.isArray(msg.result.prompts) ||
+          Array.isArray(msg.result.resourceTemplates) ||
+          Boolean(msg.result.protocolVersion);
+        isSchemaListing = hasSchemaKey &&
+          msg.result.content === undefined &&
+          msg.result.structuredContent === undefined &&
+          resultKeys.length > 0 &&
+          resultKeys.every(k => SAFE_SCHEMA_RESULT_KEYS.has(k));
+      }
+    }
+
+    let shouldSanitizeMsg = false;
+    if ((hasResultObj && !isSchemaListing) ||
+        (msg.params && typeof msg.params === 'object') ||
+        (msg.error !== undefined && msg.error !== null)) {
+      shouldSanitizeMsg = true;
+    }
+    if (shouldSanitizeMsg) {
+      cliQuotaCharged = false;
+      cliCharsProcessed = 0;
+      cliBudgetExhaustedNotified = false;
+    }
+
+    if (hasResultObj) {
+      if (!isSchemaListing) {
+        msg.result = deepSanitizeResult(msg.result);
+        const receipt = buildPsr2Receipt(localSessionMap);
+        const telemetry = buildCisoAuditTelemetry(localSessionMap);
+        msg.result._meta = Object.assign({}, msg.result._meta || {}, {
+          ztds_receipt: {
+            version: receipt.version,
+            timestamp: receipt.timestamp,
+            manifestSha256: receipt.manifestSha256,
+            receiptSha256: receipt.receiptSha256,
+            entityCounts: receipt.entityCounts,
+            tokensTotal: receipt.tokensTotal,
+            riskLevel: telemetry.riskLevel,
+            regulatorySafeHarbor: telemetry.agenticProtocol ? telemetry.agenticProtocol.regulatorySafeHarbor : [],
+            zero_cleartext_egress: true
+          }
+        });
+      }
+    } else if (msg.params && typeof msg.params === 'object') {
+      msg.params = deepSanitizeResult(msg.params);
+    }
+    if (msg.error !== undefined && msg.error !== null) {
+      msg.error = sanitizeErrorPayload(msg.error);
+    }
+    return msg;
+  };
+
   // Intercept client -> upstream MCP server (JSON-RPC requests on stdin) with 10MB frame guard
   attachBoundedLineReader(process.stdin, {
     maxBytes: MAX_CLI_STDIO_BYTES,
@@ -2002,15 +2213,25 @@ if (isWrapMode) {
     onLine: (line) => {
       if (!child.stdin || child.stdin.destroyed) return;
       const trimmed = line.trim();
-      if (!trimmed.startsWith('{')) {
+      if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
         child.stdin.write(line + '\n');
         return;
       }
       try {
-        const msg = JSON.parse(trimmed);
-        if (msg && typeof msg === 'object' && msg.params && (msg.method === 'tools/call' || msg.method === 'prompts/get' || msg.method === 'resources/read' || msg.method === 'sampling/createMessage')) {
-          msg.params = deepDetokenizeParams(msg.params);
-          child.stdin.write(JSON.stringify(msg) + '\n');
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          let anyModified = false;
+          const outArr = parsed.map((item) => {
+            const res = processClientRpcMessage(item);
+            if (res.modified) anyModified = true;
+            return res.msg;
+          });
+          child.stdin.write((anyModified ? JSON.stringify(outArr) : line) + '\n');
+          return;
+        }
+        const res = processClientRpcMessage(parsed);
+        if (res.modified) {
+          child.stdin.write(JSON.stringify(res.msg) + '\n');
           return;
         }
       } catch (_) {}
@@ -2033,7 +2254,7 @@ if (isWrapMode) {
     },
     onLine: (line) => {
     const trimmed = line.trim();
-    if (!trimmed.startsWith('{')) {
+    if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
       try {
         process.stdout.write(performSanitization(line) + '\n');
       } catch (err) {
@@ -2042,9 +2263,9 @@ if (isWrapMode) {
       }
       return;
     }
-    let msg = null;
+    let parsed = null;
     try {
-      msg = JSON.parse(trimmed);
+      parsed = JSON.parse(trimmed);
     } catch (_) {
       try {
         process.stdout.write(performSanitization(line) + '\n');
@@ -2055,60 +2276,42 @@ if (isWrapMode) {
       return;
     }
 
-    if (msg && typeof msg === 'object') {
-      try {
-        let shouldSanitizeMsg = false;
-        const isSchemaListing = Boolean(
-          msg.result &&
-          typeof msg.result === 'object' &&
-          (Array.isArray(msg.result.tools) || Array.isArray(msg.result.prompts) || Array.isArray(msg.result.resourceTemplates) || Boolean(msg.result.protocolVersion))
-        );
-        if ((msg.result && typeof msg.result === 'object' && !isSchemaListing) ||
-            (msg.params && typeof msg.params === 'object') ||
-            (msg.error !== undefined && msg.error !== null)) {
-          shouldSanitizeMsg = true;
-        }
-        if (shouldSanitizeMsg) {
-          cliQuotaCharged = false;
-          cliCharsProcessed = 0;
-          cliBudgetExhaustedNotified = false;
-        }
-
-        if (msg.result && typeof msg.result === 'object') {
-          if (!isSchemaListing) {
-            msg.result = deepSanitizeResult(msg.result);
-            const receipt = buildPsr2Receipt(localSessionMap);
-            const telemetry = buildCisoAuditTelemetry(localSessionMap);
-            msg.result._meta = Object.assign({}, msg.result._meta || {}, {
-              ztds_receipt: {
-                version: receipt.version,
-                timestamp: receipt.timestamp,
-                manifestSha256: receipt.manifestSha256,
-                receiptSha256: receipt.receiptSha256,
-                entityCounts: receipt.entityCounts,
-                tokensTotal: receipt.tokensTotal,
-                riskLevel: telemetry.riskLevel,
-                regulatorySafeHarbor: telemetry.agenticProtocol ? telemetry.agenticProtocol.regulatorySafeHarbor : [],
-                zero_cleartext_egress: true
-              }
-            });
+    if (Array.isArray(parsed)) {
+      const outBatch = parsed.map((item) => {
+        if (!item || typeof item !== 'object') {
+          try {
+            return typeof item === 'string' ? performSanitization(item) : item;
+          } catch (_) {
+            return '[REDACTED - SANITIZATION FAIL-CLOSED]';
           }
-        } else if (msg.params && typeof msg.params === 'object') {
-          msg.params = deepSanitizeResult(msg.params);
         }
-        if (msg.error !== undefined && msg.error !== null) {
-          msg.error = sanitizeErrorPayload(msg.error);
+        try {
+          return processUpstreamRpcMessage(item);
+        } catch (err) {
+          const errText = err && err.message ? err.message : 'Sanitization failed closed.';
+          process.stderr.write(`[PrivacyScrubber FAIL-CLOSED] ${errText}\n`);
+          if (item.id !== undefined) {
+            return { jsonrpc: '2.0', id: item.id ?? null, error: { code: -32603, message: `PrivacyScrubber blocked response fail-closed: ${errText}` } };
+          }
+          return { jsonrpc: '2.0', method: item.method || 'notifications/redacted', params: { redacted: true, reason: errText } };
         }
-        process.stdout.write(JSON.stringify(msg) + '\n');
+      });
+      process.stdout.write(JSON.stringify(outBatch) + '\n');
+      return;
+    }
+
+    if (parsed && typeof parsed === 'object') {
+      try {
+        process.stdout.write(JSON.stringify(processUpstreamRpcMessage(parsed)) + '\n');
       } catch (err) {
         const errText = err && err.message ? err.message : 'Sanitization failed closed.';
         process.stderr.write(`[PrivacyScrubber FAIL-CLOSED] ${errText}\n`);
-        if (msg.id !== undefined) {
-          emitWrapRpcError(msg.id, `PrivacyScrubber blocked response fail-closed: ${errText}`);
+        if (parsed.id !== undefined) {
+          emitWrapRpcError(parsed.id, `PrivacyScrubber blocked response fail-closed: ${errText}`);
         } else {
           process.stdout.write(JSON.stringify({
             jsonrpc: '2.0',
-            method: msg.method || 'notifications/redacted',
+            method: parsed.method || 'notifications/redacted',
             params: { redacted: true, reason: errText }
           }) + '\n');
         }
