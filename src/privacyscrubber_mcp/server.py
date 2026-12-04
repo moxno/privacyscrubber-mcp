@@ -12,6 +12,7 @@ try:
     import msvcrt
 except ImportError:
     msvcrt = None
+import errno
 import hashlib
 import hmac
 import io
@@ -45,6 +46,7 @@ PRO_ELIGIBLE_TIERS = {
     "SDK_OEM",
     "ENTERPRISE",
     "ENTERPRISE_AIRGAP",
+    "ENTERPRISE_AIRGAPPED",
     "OEM",
 }
 
@@ -209,6 +211,29 @@ def _canonical_profile_slug(name: str) -> str:
     return lower
 
 
+def _resolve_node_binary():
+    node_bin = shutil.which("node")
+    if node_bin:
+        return node_bin
+    candidates = ["/opt/homebrew/bin/node", "/usr/local/bin/node", "/usr/bin/node"]
+    nvm_base = os.path.expanduser("~/.nvm/versions/node")
+    if os.path.isdir(nvm_base):
+        try:
+            versions = sorted(
+                os.listdir(nvm_base),
+                key=lambda s: [int(p) if p.isdigit() else 0 for p in re.findall(r"\d+", s)],
+                reverse=True,
+            )
+            for ver in versions:
+                candidates.append(os.path.join(nvm_base, ver, "bin", "node"))
+        except Exception:
+            pass
+    for candidate in candidates:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
 def _parse_iso_ms(val: str):
     if not isinstance(val, str) or not val.strip():
         return None
@@ -256,6 +281,15 @@ def validate_license_offline(raw_key: str) -> dict:
             payload = json.loads(payload_bytes.decode("utf-8"))
             if not isinstance(payload, dict):
                 return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "Invalid ZTDS payload"}
+            lic_id = payload.get("license_id")
+            if not isinstance(lic_id, str) or not lic_id.strip() or "certificate_id" in payload:
+                return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "Invalid ZTDS license payload domain"}
+            d_lid = hashlib.sha256(("lid:" + lic_id.strip()).encode("utf-8", errors="replace")).hexdigest()
+            if d_lid in REVOKED_KEY_DIGESTS:
+                return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "License key revoked"}
+            suite_str = str(payload.get("crypto_suite") or "")
+            if payload.get("token_version") == 2 or re.search(r"ML-DSA|FIPS\s*204", suite_str, re.IGNORECASE):
+                return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS-LIC-v1 downgrade rejected for hybrid PQC token"}
             canon = json.dumps(_canonicalize_json(payload), separators=(",", ":"), ensure_ascii=False).encode("utf-8")
             matched = None
             if _ed25519_verify(canon, sig_bytes, ZTDS_COMM_PUB_RAW):
@@ -266,15 +300,16 @@ def validate_license_offline(raw_key: str) -> dict:
                 return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS signature invalid"}
 
             exp_str = payload.get("expires_at")
-            if exp_str:
-                exp_ms = _parse_iso_ms(str(exp_str))
-                if exp_ms is None:
-                    return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "Invalid expiration"}
-                grace_days = payload.get("grace_period_days", 0)
-                if not isinstance(grace_days, (int, float)) or isinstance(grace_days, bool) or grace_days < 0:
-                    grace_days = 0
-                if now_ms > exp_ms + int(grace_days * 86400 * 1000):
-                    return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS license expired"}
+            if not isinstance(exp_str, str) or not exp_str.strip():
+                return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS license requires valid ISO expires_at"}
+            exp_ms = _parse_iso_ms(exp_str)
+            if exp_ms is None:
+                return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "Invalid expiration"}
+            grace_days = payload.get("grace_period_days", 0)
+            if not isinstance(grace_days, (int, float)) or isinstance(grace_days, bool) or grace_days < 0:
+                grace_days = 0
+            if now_ms > exp_ms + int(grace_days * 86400 * 1000):
+                return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS license expired"}
 
             raw_tier = str(payload.get("tier") or "developer_eval").lower().strip()
             features = payload.get("features") if isinstance(payload.get("features"), dict) else {}
@@ -283,10 +318,16 @@ def validate_license_offline(raw_key: str) -> dict:
                 mapped_tier = "EVAL"
             elif raw_tier in ("developer_pro", "sdk", "developer"):
                 mapped_tier = "SDK"
+            elif raw_tier == "sdk_internal":
+                mapped_tier = "SDK_INTERNAL"
+            elif raw_tier == "sdk_oem":
+                mapped_tier = "SDK_OEM"
             elif raw_tier in ("teams", "team"):
                 mapped_tier = "TEAMS"
-            elif raw_tier == "enterprise":
+            elif raw_tier in ("enterprise", "ent", "global_site"):
                 mapped_tier = "ENTERPRISE"
+            elif raw_tier in ("enterprise_airgap", "enterprise_airgapped", "airgap"):
+                mapped_tier = "ENTERPRISE_AIRGAP"
             elif raw_tier == "oem":
                 mapped_tier = "OEM"
             elif raw_tier in ("pro", "individual"):
@@ -378,12 +419,15 @@ def validate_license_offline(raw_key: str) -> dict:
         except Exception:
             return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "RSA key decryption failed"}
 
-    # 4. Delegate PS-* keys if bundled or local ps-license-manager.cjs + node exist
+    # 4. Delegate PS-* and ZTDS-LIC-v2 (Hybrid Ed25519 + ML-DSA-87) keys if bundled or local ps-license-manager.cjs + node exist
     bundled_lm = os.path.abspath(os.path.join(os.path.dirname(__file__), "_runtime", "ps-license-manager.cjs"))
     local_lm = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "ps-license-manager.cjs"))
     lm_target = bundled_lm if os.path.isfile(bundled_lm) else (local_lm if os.path.isfile(local_lm) else "")
-    node_bin = shutil.which("node")
-    if node_bin and lm_target and upper_key.startswith("PS-"):
+    node_bin = _resolve_node_binary()
+    is_ztds_v2 = key.startswith("ZTDS-LIC-v2.")
+    if is_ztds_v2 and (not node_bin or not lm_target):
+        return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS-LIC-v2 requires Node 24+ runtime with ps-license-manager.cjs"}
+    if node_bin and lm_target and (upper_key.startswith("PS-") or is_ztds_v2):
         try:
             script = (
                 "const lm = require(process.argv[1]);"
@@ -392,24 +436,43 @@ def validate_license_offline(raw_key: str) -> dict:
             )
             env_sub = os.environ.copy()
             env_sub["_PS_CHECK_KEY"] = key
-            out = subprocess.check_output([node_bin, "-e", script, lm_target], env=env_sub, timeout=3, stderr=subprocess.DEVNULL)
-            r = json.loads(out.decode("utf-8"))
-            if isinstance(r, dict) and r.get("valid"):
-                tier = str(r.get("tier") or "PRO").upper().strip()
-                if tier == "ENT":
-                    tier = "ENTERPRISE"
-                is_eval = tier in ("EVAL", "EVALUATION")
-                is_pro = not is_eval and tier in PRO_ELIGIBLE_TIERS
-                if is_eval or is_pro:
-                    raw_allowed = r.get("allowedProfiles")
-                    allowed_profiles = None
-                    if isinstance(raw_allowed, list) and len(raw_allowed) > 0 and not any(str(p).strip() == "*" for p in raw_allowed):
-                        allowed_profiles = list(dict.fromkeys(_canonical_profile_slug(p) for p in raw_allowed if str(p).strip()))
-                    elif is_eval:
-                        allowed_profiles = ["general"]
-                    return {"valid": True, "is_pro": is_pro, "is_eval": is_eval, "tier": tier, "allowed_profiles": allowed_profiles, "reason": None}
+            proc = subprocess.run(
+                [node_bin, "-e", script, lm_target],
+                env=env_sub,
+                timeout=8,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            if proc.returncode != 0:
+                stderr_txt = (proc.stderr or b"").decode("utf-8", errors="replace")
+                if is_ztds_v2:
+                    if "ERR_OSSL_UNSUPPORTED" in stderr_txt or "ml-dsa" in stderr_txt.lower():
+                        return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS-LIC-v2 requires Node 24+ with OpenSSL ML-DSA-87 support (ERR_OSSL_UNSUPPORTED)"}
+                    return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS-LIC-v2 requires Node 24+ runtime with ps-license-manager.cjs"}
+            else:
+                r = json.loads((proc.stdout or b"").decode("utf-8"))
+                if isinstance(r, dict) and r.get("valid"):
+                    tier = str(r.get("tier") or "PRO").upper().strip()
+                    if tier in ("ENT", "GLOBAL_SITE"):
+                        tier = "ENTERPRISE"
+                    elif tier == "ENTERPRISE_AIRGAPPED":
+                        tier = "ENTERPRISE_AIRGAP"
+                    is_eval = tier in ("EVAL", "EVALUATION")
+                    is_pro = not is_eval and tier in PRO_ELIGIBLE_TIERS
+                    if is_eval or is_pro:
+                        raw_allowed = r.get("allowedProfiles")
+                        allowed_profiles = None
+                        if isinstance(raw_allowed, list) and len(raw_allowed) > 0 and not any(str(p).strip() == "*" for p in raw_allowed):
+                            allowed_profiles = list(dict.fromkeys(_canonical_profile_slug(p) for p in raw_allowed if str(p).strip()))
+                        elif is_eval:
+                            allowed_profiles = ["general"]
+                        return {"valid": True, "is_pro": is_pro, "is_eval": is_eval, "tier": tier, "allowed_profiles": allowed_profiles, "reason": None}
+                if is_ztds_v2:
+                    reason = (r.get("reason") if isinstance(r, dict) else None) or "ZTDS-LIC-v2 verification failed"
+                    return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": reason}
         except Exception:
-            pass
+            if is_ztds_v2:
+                return {"valid": False, "is_pro": False, "is_eval": False, "tier": None, "allowed_profiles": None, "reason": "ZTDS-LIC-v2 requires Node 24+ runtime with ps-license-manager.cjs"}
 
     # 5. Pure-Python offline V2 SHA-256 MAC + Sealed V1 verification (for Node-less air-gapped hosts)
     parts = upper_key.split("-")
@@ -462,20 +525,41 @@ def _check_and_increment_usage(is_pro: bool, is_eval: bool) -> dict:
         return {"blocked": True, "tampered": True, "reason": str(err)}
 
     lock_path = usage_path + ".lock"
-    try:
-        if os.path.islink(lock_path):
-            return {"blocked": True, "tampered": True, "reason": "Usage lockfile cannot be a symlink"}
-        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | (getattr(os, "O_NOFOLLOW", 0)), 0o600)
-    except Exception as err:
-        return {"blocked": True, "tampered": True, "reason": f"Usage lock failed: {err}"}
+    o_excl_flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+    deadline = time.monotonic() + 5.5
+    lock_fd = None
+    while lock_fd is None:
+        try:
+            if os.path.islink(lock_path):
+                return {"blocked": True, "tampered": True, "reason": "Usage lockfile cannot be a symlink"}
+            lock_fd = os.open(lock_path, o_excl_flags, 0o600)
+            try:
+                os.write(lock_fd, str(os.getpid()).encode("ascii"))
+            except Exception:
+                pass
+            break
+        except OSError as err:
+            if err.errno != errno.EEXIST:
+                return {"blocked": True, "tampered": True, "reason": f"Usage lock failed: {err}"}
+            try:
+                lst = os.lstat(lock_path)
+                if stat.S_ISLNK(lst.st_mode):
+                    return {"blocked": True, "tampered": True, "reason": "Usage lockfile cannot be a symlink"}
+                if (time.time() - lst.st_mtime) > 5.0:
+                    try:
+                        os.unlink(lock_path)
+                    except FileNotFoundError:
+                        pass
+                    continue
+            except FileNotFoundError:
+                continue
+            except Exception as stat_err:
+                return {"blocked": True, "tampered": True, "reason": f"Usage lock failed: {stat_err}"}
+            if time.monotonic() >= deadline:
+                return {"blocked": True, "tampered": True, "reason": "Timed out waiting for usage file lock."}
+            time.sleep(0.005)
 
-    locked_with_msvcrt = False
     try:
-        if fcntl is not None:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        elif msvcrt is not None:
-            msvcrt.locking(lock_fd, msvcrt.LK_LOCK, 1)
-            locked_with_msvcrt = True
         count_val = 0
         eval_val = 0
         try:
@@ -547,14 +631,14 @@ def _check_and_increment_usage(is_pro: bool, is_eval: bool) -> dict:
         return {"blocked": True, "tampered": True, "reason": f"Quota enforcement failed: {err}"}
     finally:
         try:
-            if fcntl is not None:
-                fcntl.flock(lock_fd, fcntl.LOCK_UN)
-            elif locked_with_msvcrt and msvcrt is not None:
-                msvcrt.locking(lock_fd, msvcrt.LK_UNLCK, 1)
+            if lock_fd is not None:
+                os.close(lock_fd)
         except Exception:
             pass
         try:
-            os.close(lock_fd)
+            os.unlink(lock_path)
+        except FileNotFoundError:
+            pass
         except Exception:
             pass
 
@@ -1131,7 +1215,25 @@ def run_native_mcp_loop():
                                     res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": payload, "content": [{"type": "text", "text": json.dumps(payload, indent=2)}]}}
                                 else:
                                     struct_out = {"riskLevel": risk_level, "totalDetected": total_masked, "entities": counts, "profile": p_chk["profile"], "wasTruncated": was_trunc, "executionEngine": "ZTDS Python Native RAM"}
-                                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": struct_out, "content": [{"type": "text", "text": json.dumps(struct_out, indent=2)}]}}
+                                    audit_fmt = str(tool_args.get("format") or "json").strip().lower()
+                                    if audit_fmt == "summary":
+                                        ent_summary = ", ".join(f"{k}: {v}" for k, v in counts.items()) or "none"
+                                        txt_out = (
+                                            f"Audit Summary: Risk={risk_level} | Total={total_masked} | Profile={p_chk['profile']} | Entities={ent_summary}"
+                                            + (" | Action: call sanitize_text before external LLM calls." if total_masked > 0 else " | Status: Clean.")
+                                        )
+                                    elif audit_fmt == "detailed":
+                                        rows = "\n".join(f"| `{k}` | {v} |" for k, v in counts.items())
+                                        txt_out = (
+                                            f"### PrivacyScrubber Pre-Flight Context Audit\n\n"
+                                            f"* **Status / Risk Level:** `{risk_level}`\n"
+                                            f"* **Total Entities Detected:** `{total_masked}`\n"
+                                            f"* **Active Profile:** `{p_chk['profile']}` (Engine: ZTDS Python Native RAM)\n\n"
+                                            + (f"| Entity Type | Occurrences |\n| :--- | :--- |\n{rows}\n" if rows else "_Zero sensitive entities detected._\n")
+                                        )
+                                    else:
+                                        txt_out = json.dumps(struct_out, indent=2)
+                                    res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": struct_out, "content": [{"type": "text", "text": txt_out}]}}
 
                 elif tool_name in ("sanitize_text", "scrub_text", "ztds_sanitize"):
                     raw_text = tool_args.get("text")
@@ -1216,34 +1318,51 @@ def run_native_mcp_loop():
                                         with open(resolved_path, "rb") as bf:
                                             raw_content = _extract_docx_text(bf.read())
                                     else:
-                                        with open(resolved_path, "r", encoding="utf-8", errors="replace") as f:
-                                            raw_content = f.read()
-                                    char_lim = 5000 if (p_chk["normalized_profile"] != "general" and not lic["is_pro"]) else 15000
-                                    was_trunc = (not lic["is_pro"]) and len(raw_content) > char_lim
-                                    text_in = raw_content[:char_lim] if was_trunc else raw_content
-                                    scrubbed, tokens = eng.sanitize(text_in, p_chk["normalized_profile"])
-                                    total_masked, entity_counts, risk_level, breakdown = _build_telemetry(tokens)
-                                    footer = _format_footer(total_masked, risk_level, breakdown, bool(tool_args.get("compact", False)), bool(tool_args.get("verbose_receipt", False)))
-                                    if was_trunc:
-                                        footer += f"\n> [Free Tier Truncation: Processed first {char_lim:,} chars.]"
-                                    if not lic["is_pro"] and p_chk["normalized_profile"] != "general":
-                                        footer += f"\n> [Notice] Python Native Fallback runs baseline rules. Specialized profiles require the Node.js engine & commercial license."
-                                    res = {
-                                        "jsonrpc": "2.0",
-                                        "id": req_id,
-                                        "result": {
-                                            "structuredContent": {
-                                                "sanitizedText": scrubbed,
-                                                "sessionId": sid,
-                                                "profile": p_chk["normalized_profile"],
-                                                "totalMasked": total_masked,
-                                                "riskLevel": risk_level,
-                                                "entityCounts": entity_counts,
-                                                "truncated": was_trunc,
+                                        with open(resolved_path, "rb") as bf:
+                                            head_bytes = bf.read(8000)
+                                        if b"\x00" in head_bytes:
+                                            res = {
+                                                "jsonrpc": "2.0",
+                                                "id": req_id,
+                                                "result": {
+                                                    "isError": True,
+                                                    "content": [{
+                                                        "type": "text",
+                                                        "text": "Error: Binary file format detected. Only plain text files and .docx documents are supported in Python native mode."
+                                                    }]
+                                                }
+                                            }
+                                            raw_content = None
+                                        else:
+                                            with open(resolved_path, "r", encoding="utf-8", errors="replace") as f:
+                                                raw_content = f.read()
+                                    if raw_content is not None:
+                                        char_lim = 5000 if (p_chk["normalized_profile"] != "general" and not lic["is_pro"]) else 15000
+                                        was_trunc = (not lic["is_pro"]) and len(raw_content) > char_lim
+                                        text_in = raw_content[:char_lim] if was_trunc else raw_content
+                                        scrubbed, tokens = eng.sanitize(text_in, p_chk["normalized_profile"])
+                                        total_masked, entity_counts, risk_level, breakdown = _build_telemetry(tokens)
+                                        footer = _format_footer(total_masked, risk_level, breakdown, bool(tool_args.get("compact", False)), bool(tool_args.get("verbose_receipt", False)))
+                                        if was_trunc:
+                                            footer += f"\n> [Free Tier Truncation: Processed first {char_lim:,} chars.]"
+                                        if not lic["is_pro"] and p_chk["normalized_profile"] != "general":
+                                            footer += f"\n> [Notice] Python Native Fallback runs baseline rules. Specialized profiles require the Node.js engine & commercial license."
+                                        res = {
+                                            "jsonrpc": "2.0",
+                                            "id": req_id,
+                                            "result": {
+                                                "structuredContent": {
+                                                    "sanitizedText": scrubbed,
+                                                    "sessionId": sid,
+                                                    "profile": p_chk["normalized_profile"],
+                                                    "totalMasked": total_masked,
+                                                    "riskLevel": risk_level,
+                                                    "entityCounts": entity_counts,
+                                                    "truncated": was_trunc,
+                                                },
+                                                "content": [{"type": "text", "text": scrubbed + footer}],
                                             },
-                                            "content": [{"type": "text", "text": scrubbed + footer}],
-                                        },
-                                    }
+                                        }
                     except Exception as err:
                         res = {"jsonrpc": "2.0", "id": req_id, "result": {"isError": True, "content": [{"type": "text", "text": f"Error reading file '{file_path}': {err}"}]}}
 
@@ -1325,7 +1444,8 @@ def run_native_mcp_loop():
                     res = {"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": info, "content": [{"type": "text", "text": json.dumps(info, indent=2)}]}}
 
                 elif tool_name in ("guard_session_reset", "reset_session", "ztds_reset_session"):
-                    if tool_name == "ztds_reset_session" and not sid_arg:
+                    reset_all = bool(tool_args.get("all") or tool_args.get("reset_all"))
+                    if reset_all or (tool_name == "ztds_reset_session" and not sid_arg):
                         cleared_count = sum(len(s.session_map) for s in sessions.values())
                         for s in sessions.values():
                             s.zeroize_session()

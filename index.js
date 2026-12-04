@@ -1210,7 +1210,7 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'AWS Secret Access Key', regex: /(?:(?<=\b(?:aws_secret_access_key|aws_secret_key|secret_access_key)[ \t]{0,4}[:=][ \t]{0,4}['"]?)|(?<=\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA)[A-Z0-9]{12,28}[ \t]{0,4}[/|,][ \t]{0,4}))[A-Za-z0-9/+=]{40}(?=['"\s,;]|$)/gi, label: 'AWS_KEY' },
     { name: 'AWS Credentials', regex: /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA)[A-Z0-9]{12,28}\b/g, label: 'AWS_KEY' },
     { name: 'Google Cloud / Gemini API Key', regex: /\bAIza[0-9A-Za-z_-]{35}\b/g, label: 'API_TOKEN' },
-    { name: 'Anthropic API Key', regex: /\bsk-ant-(?:api\d{2}|admin\d{2}|sid\d{2})-[a-zA-Z0-9_-]{16,128}\b/g, label: 'API_TOKEN' },
+    { name: 'Anthropic API Key', regex: /\bsk-ant-(?:api\d{2}|admin\d{0,2}|sid\d{2}|oat\d{2}|ort\d{2})-[a-zA-Z0-9_-]{16,160}\b/g, label: 'API_TOKEN' },
     { name: 'HuggingFace / Perplexity API Key', regex: /\b(?:hf_[a-zA-Z0-9]{20,64}|pplx-[a-zA-Z0-9]{24,64})\b/g, label: 'API_TOKEN' },
     { name: 'SendGrid API Key', regex: /\bSG\.[a-zA-Z0-9_-]{16,32}\.[a-zA-Z0-9_-]{32,64}\b/g, label: 'API_TOKEN' },
     { name: 'Postman API Key', regex: /\bPMAK-[a-fA-F0-9]{24}-[a-fA-F0-9]{34}\b/g, label: 'API_TOKEN' },
@@ -1224,7 +1224,7 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'JSON Web Token (JWT)', regex: /\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\b/g, label: 'JWT_TOKEN' },
     { name: 'API Token/Key (GitHub/Slack/NPM)', regex: /\b(?:ghp|gho|ghu|ghs|ghr|glpat|npm|xox[baprs])[-_][A-Za-z0-9_-]{10,}\b/g, label: 'API_TOKEN' },
     { name: 'Stripe API Key', regex: /\b(?:[rs]k)_(?:test|live)_[a-zA-Z0-9]{10,}\b/g, label: 'STRIPE_KEY' },
-    { name: 'OpenAI Project API Key', regex: /\b(?:sk|pk)-(?:proj-)?[a-zA-Z0-9_-]{16,}\b/gi, label: 'OPENAI_KEY' },
+    { name: 'OpenAI Project API Key', regex: /\b(?:sk|pk)-(?:proj-|svcacct-|admin-|none-)?[a-zA-Z0-9_-]{16,}\b/gi, label: 'OPENAI_KEY' },
     { name: 'Slack / Discord Incoming Webhook URL', regex: /\bhttps:\/\/(?:hooks\.slack\.com\/services\/T[A-Z0-9_]+\/B[A-Z0-9_]+\/[A-Za-z0-9_-]+|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{60,70})\b/gi, label: 'SECRET' },
     { name: 'Azure Connection String / SAS Token', regex: /(?:DefaultEndpointsProtocol=https?;AccountName=[^;\s"']+;AccountKey=[A-Za-z0-9+/=]{20,}(?:;EndpointSuffix=[^;\s"']+)?|Endpoint=sb:\/\/[^;\s"']+;SharedAccessKeyName=[^;\s"']+;SharedAccessKey=[A-Za-z0-9+/=]{16,}|\bSharedAccessSignature=sr=[^\s"']+&sig=[A-Za-z0-9%/+=]{16,}|\bAccountKey=[A-Za-z0-9+/=]{40,88}==)/gi, label: 'SECRET' },
     { name: 'Database Connection URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql):\/\/[^\s"']+/gi, label: 'DB_URI' },
@@ -1233,8 +1233,8 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"']+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"']{6,}["']?)/gi, label: 'SECRET' },
     { name: 'HTTP API Key Header', regex: /\b(?:X-API-Key|X-Amz-Security-Token|X-Functions-Key|X-Shopify-Access-Token|X-Auth-Token|Api-Key)\s*:\s*["']?[A-Za-z0-9_.\-~+/=]{12,}["']?/gi, label: 'SECRET' },
     { name: 'Docker Registry Auth / K8s Secret Base64', regex: /(?<=["']?(?:auth|identitytoken|registrytoken|\.dockerconfigjson)["']?\s*:\s*["'])[A-Za-z0-9+/=]{16,}(?=["'])/gi, label: 'SECRET' },
-    { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)\s+)[a-zA-Z0-9_\-\.~+/=]{16,}(?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization\s*:\s*Basic\s+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
-    { name: 'Database/API Secret', regex: /(?<![?&])\b(?:(?:DB|POSTGRES|REDIS|MYSQL|DATABASE)[-_]?(?:PASSWORD|PASS|SECRET|KEY|PWD|CREDENTIALS?|TOKEN|AUTH)|AWS[-_]?(?:SECRET_ACCESS_KEY|SECRET_KEY|SESSION_TOKEN|SECURITY_TOKEN)|API[-_]?(?:KEY|SECRET|TOKEN|PASS|PASSWORD|AUTH|CREDENTIALS?)|[A-Za-z0-9_]*SECRET[A-Za-z0-9_]*|[A-Za-z0-9_]*PASSWORD[A-Za-z0-9_]*|[A-Za-z0-9_]*PASSWD[A-Za-z0-9_]*|[A-Za-z0-9_]*TOKEN[A-Za-z0-9_]*|ENCRYPTION[-_]KEY)[ \t]*[:=][ \t]*["']?(?:Bearer\s+)?(?!\[[A-Z0-9_]+_\d+\])([^\s"'&;\r\n,]{6,}?)(?=[.)?:]*(?:["'\s&;\r\n,]|$))/gi, label: 'SECRET' }
+    { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)[^\S\r\n]+)[a-zA-Z0-9_\-\.~+/=]{16,}(?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization[^\S\r\n]*:[^\S\r\n]*Basic[^\S\r\n]+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
+    { name: 'Database/API Secret', regex: /(?<![?&])\b(?!(?:TOKEN_TYPE|AUTH_MODE|KEY_ROTATION|PASSWORD_POLICY|SECRET_ENGINE)\b)(?:(?:DB|POSTGRES|REDIS|MYSQL|DATABASE)[-_]?(?:PASSWORD|PASS|SECRET|KEY|PWD|CREDENTIALS?|TOKEN|AUTH)|AWS[-_]?(?:SECRET_ACCESS_KEY|SECRET_KEY|SESSION_TOKEN|SECURITY_TOKEN)|API[-_]?(?:KEY|SECRET|TOKEN|PASS|PASSWORD|AUTH|CREDENTIALS?)|[A-Za-z0-9_]{0,32}(?:SECRET|PASSWORD|PASSWD|TOKEN)[A-Za-z0-9_]{0,32}|ENCRYPTION[-_]KEY|PRIMARY[-_]ACCESS[-_]KEY)["']?[^\S\r\n]*[:=][^\S\r\n]*["']?(?:Bearer[^\S\r\n]+)?(?!["'\s&;\r\n,}\]]|\[[A-Z][A-Z0-9_]{1,28}_\d+\]|true\b|false\b|null\b|undefined\b|none\b|bearer(?:$|\r|\n|["',;}]))([^\s"'&;\r\n,}\]]+?)(?=\.?(?:["'\s&;\r\n,}\]]|$))/gi, label: 'SECRET' }
 ];
 
 let preExpiryNoticeEmitted = false;
@@ -1557,7 +1557,7 @@ function sleepSyncMs(ms) {
 function withUsageFileLock(filePath, fn) {
   const lockPath = `${filePath}.lock`;
   const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5500;
   let lockFd = -1;
   while (lockFd === -1) {
     try {
@@ -2517,16 +2517,37 @@ We request approval to acquire a **PrivacyScrubber TEAMS License** (\$99/month f
 `;
 }
 
-const MCP_SYSTEM_INSTRUCTIONS = [
-  "Zero Network & Cloud Leakage (ZTDS™) Protocol Active (100% in local device memory).",
-  "AUTOMATIC INTERCEPTION RULES FOR AI AGENTS:",
-  "1. FILE READS: Before reading .env, configs, logs, database dumps, or documents (DOCX/PDF/XLSX/CSV/JSON), call 'guard_read_file' (or 'sanitize_file') instead of native file read tools.",
-  "2. SHELL & GIT: Route terminal commands that may output secrets or PII through 'guard_exec', and inspect diffs via 'guard_git_diff'.",
-  "3. RAW TEXT & RAG: Sanitize raw user PII/secrets in prompts via 'sanitize_text' (or 'guard_rag_chunk' for vector chunks) before external reasoning.",
-  allowExposeUnmaskRpc
-    ? "4. LOCAL RESTORATION: Keep placeholders like [EMAIL_1], [API_KEY_1], [NAME_1] intact during reasoning. Call 'reveal_text' to restore final answers, 'guard_apply_patch' to write unmasked code/configs to disk, 'guard_exec' for local command execution, or 'guard_unmask_args' for local tool calls."
-    : "4. LOCAL RESTORATION: Keep placeholders like [EMAIL_1], [API_KEY_1], [NAME_1] intact during reasoning. Call 'reveal_text' to restore final answers, 'guard_apply_patch' to write unmasked code/configs to disk, or 'guard_exec' for local command execution."
-].join("\n");
+function buildMcpInstructions(toolsetName, allowUnmaskRpc) {
+  if (toolsetName === "ztds") {
+    return [
+      "Zero Network & Cloud Leakage (ZTDS™) Protocol Active (100% in local device memory).",
+      "AUTOMATIC INTERCEPTION RULES FOR AI AGENTS (ZTDS TOOLSET):",
+      "1. PRE-FLIGHT AUDIT: Scan raw text for PII and secrets via 'ztds_audit' before external reasoning.",
+      "2. SANITIZE: Redact PII, API keys, and credentials via 'ztds_sanitize' into deterministic surrogates ([EMAIL_1], [API_KEY_1], [NAME_1]).",
+      "3. RESTORE & ZEROIZE: Keep placeholders intact during reasoning. Call 'ztds_restore' locally when cleartext is required, 'ztds_info' for compliance status, and 'ztds_reset_session' to zeroize RAM."
+    ].join("\n");
+  }
+  if (toolsetName === "core") {
+    return [
+      "Zero Network & Cloud Leakage (ZTDS™) Protocol Active (100% in local device memory).",
+      "AUTOMATIC INTERCEPTION RULES FOR AI AGENTS (CORE TOOLSET):",
+      "1. DOCUMENTS & TEXT: Sanitize documents (DOCX/PDF/XLSX/CSV/JSON) via 'sanitize_file' and raw prompts/logs via 'sanitize_text' before external reasoning.",
+      "2. RESTORATION & HYGIENE: Keep placeholders like [EMAIL_1], [API_KEY_1], [NAME_1] intact during reasoning. Call 'reveal_text' to restore final answers, 'mark_false_positive' for non-sensitive terms, and 'guard_session_reset' to zeroize RAM."
+    ].join("\n");
+  }
+  return [
+    "Zero Network & Cloud Leakage (ZTDS™) Protocol Active (100% in local device memory).",
+    "AUTOMATIC INTERCEPTION RULES FOR AI AGENTS:",
+    "1. FILE READS: Before reading .env, configs, logs, database dumps, or documents (DOCX/PDF/XLSX/CSV/JSON), call 'guard_read_file' (or 'sanitize_file') instead of native file read tools.",
+    "2. SHELL & GIT: Route terminal commands that may output secrets or PII through 'guard_exec', and inspect diffs via 'guard_git_diff'.",
+    "3. RAW TEXT & RAG: Sanitize raw user PII/secrets in prompts via 'sanitize_text' (or 'guard_rag_chunk' for vector chunks) before external reasoning.",
+    allowUnmaskRpc
+      ? "4. LOCAL RESTORATION: Keep placeholders like [EMAIL_1], [API_KEY_1], [NAME_1] intact during reasoning. Call 'reveal_text' to restore final answers, 'guard_apply_patch' to write unmasked code/configs to disk, 'guard_exec' for local command execution, or 'guard_unmask_args' for local tool calls."
+      : "4. LOCAL RESTORATION: Keep placeholders like [EMAIL_1], [API_KEY_1], [NAME_1] intact during reasoning. Call 'reveal_text' to restore final answers, 'guard_apply_patch' to write unmasked code/configs to disk, or 'guard_exec' for local command execution."
+  ].join("\n");
+}
+
+const MCP_SYSTEM_INSTRUCTIONS = buildMcpInstructions(activeToolset, allowExposeUnmaskRpc);
 
 // Create the MCP server
 const server = new Server(
@@ -4336,6 +4357,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
+      if (format === "summary") {
+        const entityInline = Object.entries(telemetry.entities || {})
+          .map(([k, v]) => `${k} (${v})`)
+          .join(", ") || "none";
+        const frameworksInline = (telemetry.frameworksList || []).join(", ") || "none";
+        const truncNote = wasTruncated ? ` | Truncated to ${charLimit.toLocaleString()} chars` : "";
+        const actionNote = telemetry.totalDetected > 0
+          ? "Action: call sanitize_text before external LLM calls."
+          : "Status: Clean.";
+        const summaryText = `Audit Summary: Risk=${telemetry.riskLevel} | Total=${telemetry.totalDetected} | Profile=${targetProfile} | Entities=${entityInline} | Frameworks=${frameworksInline}${truncNote}. ${actionNote}`;
+        return {
+          structuredContent: structuredAudit,
+          content: [{ type: "text", text: summaryText }]
+        };
+      }
+
       let report = `### PrivacyScrubber Pre-Flight Context Audit\n\n`;
       report += `* **Status / Risk Level:** \`${telemetry.riskLevel}\`\n`;
       report += `* **Total Entities Detected:** \`${telemetry.totalDetected}\`\n`;
@@ -4366,9 +4403,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "sanitize_text" || name === "scrub_text") {
-      const { text, ignore_list, compact = false, verbose_receipt = false, session_id = "default" } = args || {};
-      const currentSession = getSessionMap(session_id);
-      const currentIgnoreList = getSessionIgnoreList(session_id);
+      const { text, ignore_list, compact = false, verbose_receipt = false, session_id } = args || {};
+      const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
+      const currentSession = getSessionMap(normalizedSessionId);
+      const currentIgnoreList = getSessionIgnoreList(normalizedSessionId);
 
       // Merge per-call ignore_list into persistent sessionIgnoreList
       if (Array.isArray(ignore_list)) {
@@ -4435,7 +4473,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           entities: telemetry.entities,
           frameworks: telemetry.frameworksList,
           profile: finalProfile,
-          sessionId: session_id,
+          sessionId: normalizedSessionId,
           wasTruncated: Boolean(wasTruncated)
         },
         content: [
@@ -4642,9 +4680,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
       const targetProfile = profCheck.profile;
-      const { compact = false, verbose_receipt = false, session_id = "default" } = args || {};
-      const targetSession = getSessionMap(session_id);
-      const targetIgnoreList = getSessionIgnoreList(session_id);
+      const { compact = false, verbose_receipt = false, session_id } = args || {};
+      const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
+      const targetSession = getSessionMap(normalizedSessionId);
+      const targetIgnoreList = getSessionIgnoreList(normalizedSessionId);
       const filePath = rawPath;
       const safeTarget = resolveWorkspaceSafePath(filePath, "file_path");
       if (!safeTarget.ok) {
@@ -4917,7 +4956,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           entities: telemetry.entities,
           frameworks: telemetry.frameworksList,
           profile: finalProfile,
-          sessionId: session_id,
+          sessionId: normalizedSessionId,
           wasTruncated: Boolean(wasTruncated)
         },
         content: [
@@ -5234,7 +5273,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           'Commercial Tiers: TEAMS ($99/mo flat) | Developer SDK ($299/mo) | Solo PRO ($15/mo or $110 Lifetime)',
           'Upgrade / Trial: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_status&utm_medium=terminal',
           'Config env var: "PRIVACYSCRUBBER_KEY": "<your-key-here>"',
-          'Docs: https://privacyscrubber.com/features/mcp/?utm_source=mcp_cli&utm_medium=terminal'
+          'Docs: https://privacyscrubber.com/pii-mcp/?utm_source=mcp_cli&utm_medium=terminal'
         );
       }
 

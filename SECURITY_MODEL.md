@@ -94,7 +94,7 @@ PrivacyScrubber MCP is an **application-layer, defense-in-depth data sanitizatio
   npm test
   ```
   All tests execute and pass with 100% offline parity.
-- **Zero Remote Licensing Telemetry:** PRO/TEAMS tier license validation is performed fully offline via local asymmetric Ed25519 and RSA cryptographic signature verification against hardcoded public keys. No remote validation pings or phone-home requests exist in the codebase.
+- **Zero Remote Licensing Telemetry:** PRO/TEAMS/SDK/Enterprise tier license validation is performed fully offline via local asymmetric cryptographic signature verification (`ZTDS-LIC-v1` Ed25519 RFC 8032, `ZTDS-LIC-v2` hybrid `Ed25519 + ML-DSA-87` under NIST FIPS 204 / NSA CNSA 2.0, and legacy RS256/RSA formats) against hardcoded public keys. No remote validation pings or phone-home requests exist in the codebase.
 
 ---
 

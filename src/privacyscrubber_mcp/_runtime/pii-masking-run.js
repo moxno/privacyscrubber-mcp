@@ -869,7 +869,7 @@ function sleepSyncMs(ms) {
 function withUsageFileLock(filePath, fn) {
   const lockPath = `${filePath}.lock`;
   const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  const deadline = Date.now() + 2000;
+  const deadline = Date.now() + 5500;
   let lockFd = -1;
   while (lockFd === -1) {
     try {
