@@ -17,15 +17,17 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest
-            node-version: 18.x
-          - os: ubuntu-latest
             node-version: 20.x
           - os: ubuntu-latest
             node-version: 22.x
+          - os: ubuntu-latest
+            node-version: 24.x
           - os: macos-latest
             node-version: 20.x
           - os: macos-latest
             node-version: 22.x
+          - os: macos-latest
+            node-version: 24.x
 
     steps:
       - name: Checkout repository

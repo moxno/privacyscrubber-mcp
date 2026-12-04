@@ -1,0 +1,28 @@
+{
+  "name": "privacyscrubber",
+  "version": "2.5.7",
+  "description": "Zero-Trust Data Sanitization (ZTDS) local firewall for Claude Code. Masks PII, PHI, and .env/API secrets in local device memory before model context egress and restores locally.",
+  "author": {
+    "name": "Ilya Sibiryakov (BrandMeWeb)",
+    "email": "support@privacyscrubber.com",
+    "url": "https://privacyscrubber.com"
+  },
+  "homepage": "https://privacyscrubber.com/pii-mcp/",
+  "repository": "https://github.com/moxno/privacyscrubber-mcp",
+  "license": "SEE LICENSE IN LICENSE",
+  "keywords": [
+    "security",
+    "privacy",
+    "pii",
+    "dlp",
+    "secrets",
+    "ztds",
+    "gdpr",
+    "hipaa",
+    "soc2"
+  ],
+  "mcpServers": "./.mcp.json",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "agents": "./agents/"
+}

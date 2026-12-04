@@ -1,0 +1,4 @@
+# OpenAI Codex CLI (~/.codex/config.toml or .codex/config.toml)
+[mcp_servers.privacyscrubber]
+command = "npx"
+args = ["-y", "@privacyscrubber/mcp-server", "--toolset=agent"]

@@ -1,11 +1,22 @@
 {
   "serverInfo": {
     "name": "privacyscrubber/pii-masking-mcp",
-    "version": "2.5.6",
+    "version": "2.5.7",
     "websiteUrl": "https://privacyscrubber.com/pii-mcp/",
     "standardSpecificationUrl": "https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/",
     "standardDraft": "draft-sibiryakov-ztds-protocol-02",
-    "toolCount": 28,
+    "toolCount": 31,
+    "defaultToolset": "simple",
+    "defaultToolCount": 3,
+    "fullToolCount": 30,
+    "toolsetCounts": {
+      "simple": 3,
+      "core": 5,
+      "agent": 12,
+      "ztds": 5,
+      "full": 30,
+      "fullWithUnsafeUnmask": 31
+    },
     "conformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-WEB-D0EA62",
     "mcpConformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-MCP--D69F04",
     "pricing": {
@@ -829,9 +840,196 @@
           }
         }
       }
+    },
+    {
+      "name": "mask_text",
+      "description": "Mask private data in text before an AI model sees it. Replaces names, emails, phone numbers, IDs, API keys and passwords with placeholders like [EMAIL_1] and [API_KEY_1]. Real values stay in local memory on this device. Use restore_text to put them back.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The text, code, or logs to protect."
+          },
+          "profile": {
+            "type": "string",
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+          },
+          "sector": {
+            "type": "string",
+            "description": "Optional alias for 'profile'. The industry sector or compliance vertical to apply (e.g. 'medical', 'finance', 'legal', 'dev', 'hr', 'accounting', 'security', 'compliance', 'underwriting', 'telecom')."
+          },
+          "compact": {
+            "type": "boolean",
+            "description": "Optional. Return a compact 1-line receipt summary to save context tokens in AI IDEs."
+          },
+          "verbose_receipt": {
+            "type": "boolean",
+            "description": "Optional. Return a detailed multi-line compliance receipt breakdown."
+          },
+          "ignore_list": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional list of words or values to keep visible (not hidden) for this and future calls in the session."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Optional session ID to isolate separate agents or tasks. Defaults to 'default'."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "restore_text",
+      "description": "Put the real values back. Replaces placeholders like [EMAIL_1] in a text (for example the AI's final answer) with the original values kept in local memory by mask_text or mask_path.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "The AI generated response (or streaming chunk) containing placeholders to restore."
+          },
+          "stream": {
+            "type": "boolean",
+            "description": "Optional. When true, uses the sliding-window StreamingDetokenizer to prevent token splitting across chunk boundaries."
+          },
+          "flush": {
+            "type": "boolean",
+            "description": "Optional. When true in streaming mode, flushes any remaining buffered text at EOF."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Optional session ID used with mask_text / mask_path. Defaults to 'default'."
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "mask_path",
+      "description": "Mask private data in a local file or a whole folder. For a file (text, code, .eml, .rtf, .docx, .pdf, .xlsx) it returns the masked content. For a folder it walks text files (skips binaries, node_modules, .git; max depth 6, up to 50 files by default) and returns masked content per file plus a summary table. Placeholders restore with restore_text.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Absolute or workspace-relative path to a file or a folder."
+          },
+          "profile": {
+            "type": "string",
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+          },
+          "sector": {
+            "type": "string",
+            "description": "Optional alias for 'profile'. The industry sector or compliance vertical to apply (e.g. 'medical', 'finance', 'legal', 'dev', 'hr', 'accounting', 'security', 'compliance', 'underwriting', 'telecom')."
+          },
+          "max_files": {
+            "type": "number",
+            "description": "Folder mode only. Maximum number of files to mask (default 50, max 200)."
+          },
+          "compact": {
+            "type": "boolean",
+            "description": "Optional. Compact 1-line receipt (file mode)."
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Optional session ID for multi-agent isolation. Defaults to 'default'."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
     }
   ],
-  "resources": [],
+  "resources": [
+    {
+      "uri": "ztds://spec/rfc-v1",
+      "name": "ZTDS RFC v1.0 Protocol Specification & 4 Core Invariants",
+      "description": "Formal Zero-Trust Data Sanitization (ZTDS RFC v1.0 / IETF draft-sibiryakov-ztds-protocol) invariant definitions and compliance boundaries.",
+      "mimeType": "application/json"
+    },
+    {
+      "uri": "ztds://session/telemetry",
+      "name": "ZTDS Local Session Telemetry",
+      "description": "Real-time active session count and Zero Network & Cloud Leakage (ZTDS™) attestation status (zero cleartext exposure).",
+      "mimeType": "application/json"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/catalog",
+      "name": "ZTDS 30 Industry Profiles Catalog",
+      "description": "Complete directory of all 30 specialized PrivacyScrubber PII & secrets detection profiles and regulatory coverage.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/general",
+      "name": "Profile: General",
+      "description": "Scrubs basic PII: Names, Emails, Phone Numbers, Credit Cards, SSN, IPv4/IPv6, and standard API Keys.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/dev",
+      "name": "Profile: Dev",
+      "description": "Engineering profile. Scrubs AWS keys, JWTs, GCP keys, Stripe keys, database connection strings, and internal IP addresses.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/medical",
+      "name": "Profile: Medical",
+      "description": "HIPAA compliance profile. Scrubs ICD-10 codes, medical record numbers (MRN), DEA numbers, NPI, patient names, and health conditions.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/finance",
+      "name": "Profile: Finance",
+      "description": "PCI/Finance profile. Scrubs IBAN, SWIFT codes, credit cards, routing numbers, and financial transaction IDs.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/legal",
+      "name": "Profile: Legal",
+      "description": "Legal profile. Scrubs case numbers, matter numbers, attorney-client privilege markers, and litigation IDs.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/security",
+      "name": "Profile: Security",
+      "description": "Security profile. Scrubs secrets, AWS keys, JWTs, Stripe keys, incident IDs, and breach reports.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/compliance",
+      "name": "Profile: Compliance",
+      "description": "Compliance profile. Scrubs GDPR/HIPAA/SOC2 audit IDs, DPA policy numbers, and SAR/DSAR request IDs.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/hr",
+      "name": "Profile: Hr",
+      "description": "Human Resources profile. Scrubs employee IDs (EEID), resumes, DOBs, tenant IDs, and home addresses.",
+      "mimeType": "text/markdown"
+    },
+    {
+      "uri": "mcp://privacyscrubber/profiles/agents",
+      "name": "Profile: Agents",
+      "description": "AI Agents profile. Scrubs agent IDs, vector IDs, task IDs, system prompts, and OpenAI API keys.",
+      "mimeType": "text/markdown"
+    }
+  ],
+  "resourceTemplates": [
+    {
+      "uriTemplate": "mcp://privacyscrubber/profiles/{name}",
+      "name": "PII Detection Profile Details",
+      "description": "Returns the description and target entities of a specific PrivacyScrubber profile (e.g., 'Medical', 'Finance', 'General'). Use this to understand what a profile does."
+    }
+  ],
   "prompts": [
     {
       "name": "secure_ai_workflow",

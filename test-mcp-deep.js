@@ -111,8 +111,8 @@ async function runMcpSession() {
     console.log(`<-- Tools list received. Total tools: ${tools.length}`);
     tools.forEach(t => console.log(`  - Tool: ${t.name} (${t.description.substring(0, 60)}...)`));
 
-    if (tools.length !== 27) {
-      throw new Error(`Expected 27 tools in default full toolset, got ${tools.length}`);
+    if (tools.length !== 30) {
+      throw new Error(`Expected 30 tools in full toolset (27 + mask_text/restore_text/mask_path), got ${tools.length}`);
     }
     if (tools.some(t => t.name === 'guard_unmask_args')) {
       throw new Error('guard_unmask_args must be excluded from default full toolset unless --unsafe-expose-unmask-rpc is passed');
@@ -811,17 +811,17 @@ async function runMcpSession() {
     console.log("<-- Server Stderr captured:", stderr2.trim());
     console.log("<-- Scrubbed output text:", scrubbedText.substring(0, 100).trim());
 
-    if (!stderr2.includes("Profile 'creative' active on Free Tier")) {
+    if (!stderr2.includes("Profile 'creative' on Free tier: up to 5,000 characters per call")) {
       throw new Error("Outer layer bypass check failed: did not output key lock warning to stderr.");
     }
-    if (!stderr2.includes("Input truncated to 5,000 characters")) {
+    if (!/processed the first [\d,]+ of [\d,]+ characters \(limit 5,000/.test(stderr2)) {
       throw new Error("Trial quota truncation warning not found in stderr.");
     }
     if (!scrubbedText.includes("[SECRET_1]")) {
       throw new Error("Expected creative trial quota to sanitize embargoed to [SECRET_1]");
     }
-    if (!scrubbedText.includes("Input truncated to 5,000 chars")) {
-      throw new Error("Expected 5,000 char trial quota upsell note in audit receipt.");
+    if (!/Free tier: processed the first [\d,]+ of [\d,]+ chars \(limit 5,000 per call/.test(scrubbedText)) {
+      throw new Error("Expected 5,000 char trial quota note (processed chars) in audit receipt.");
     }
     
     console.log("✅ Core trial quota verified: 5,000 char limit and warning enforced on Free Tier.");
@@ -841,10 +841,14 @@ async function runMcpSession() {
     if (truncatedResult.length < 15000 || truncatedResult.length > 15800) {
       throw new Error(`Expected text length of ~15000-15800 after truncation, but got ${truncatedResult.length}`);
     }
-    if (!truncatedResult.includes("https://privacyscrubber.com/pricing")) {
-      throw new Error("Upsell pricing link missing in truncated result.");
+    if (
+      !truncatedResult.includes("processed the first 15,000 of 50,005 chars") ||
+      !truncatedResult.includes("https://privacyscrubber.com/pricing/") ||
+      !truncatedResult.includes("npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>")
+    ) {
+      throw new Error("Truncated result must state processed character count and include self-serve pricing URL + activate command.");
     }
-    if (!stderr2.includes("Input truncated to 15,000 characters")) {
+    if (!stderr2.includes("processed the first 15,000 of 50,005 characters (limit 15,000")) {
       throw new Error("Truncation warning not found in stderr.");
     }
     console.log("✅ Character limit truncation success.");
@@ -1375,8 +1379,20 @@ async function runMcpSession() {
 
     const tempWave3Home = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-w3-home-'));
     try {
-      // 15a. Default 'agent' toolset = 12 tools (<15KB JSON, no guard_unmask_args), ztds_sanitize still callable
-      const [agentToolsRes, agentZtdsCall] = await runMcpOneOff([], { HOME: tempWave3Home, USERPROFILE: tempWave3Home }, [
+      // 15a. Default 'simple' toolset = 3 tools; 'agent' toolset = 12 tools (<15KB JSON, no guard_unmask_args), ztds_sanitize still callable
+      const [simpleToolsRes, simpleLegacyCall] = await runMcpOneOff([], { HOME: tempWave3Home, USERPROFILE: tempWave3Home }, [
+        { method: 'tools/list' },
+        { method: 'tools/call', params: { name: 'sanitize_text', arguments: { text: 'Email carol@example.com' } } }
+      ]);
+      const simpleNames = (simpleToolsRes.result?.tools || []).map(t => t.name);
+      if (simpleNames.join(',') !== 'mask_text,restore_text,mask_path') {
+        throw new Error(`Default simple toolset expected mask_text,restore_text,mask_path, got ${simpleNames.join(',')}`);
+      }
+      if (simpleLegacyCall.error || simpleLegacyCall.result?.isError || (simpleLegacyCall.result?.content?.[0]?.text || '').includes('carol@example.com')) {
+        throw new Error(`Legacy sanitize_text must stay callable under default simple toolset: ${JSON.stringify(simpleLegacyCall)}`);
+      }
+      console.log('[PASS] Wave 3 default simple toolset verified (3 tools, legacy names callable).');
+      const [agentToolsRes, agentZtdsCall] = await runMcpOneOff(['--toolset=agent'], { HOME: tempWave3Home, USERPROFILE: tempWave3Home }, [
         { method: 'tools/list' },
         { method: 'tools/call', params: { name: 'ztds_sanitize', arguments: { text: 'Email alice@example.com' } } }
       ]);
@@ -1384,38 +1400,38 @@ async function runMcpSession() {
       const agentJsonBytes = Buffer.byteLength(JSON.stringify(agentToolsRes.result), 'utf8');
       const expectedAgentNames = ['sanitize_text', 'reveal_text', 'sanitize_file', 'audit_context', 'check_status', 'guard_read_file', 'guard_exec', 'guard_git_diff', 'guard_apply_patch', 'guard_session_info', 'guard_session_reset', 'mark_false_positive'];
       if (agentTools.length !== 12 || !expectedAgentNames.every(n => agentTools.some(t => t.name === n)) || agentTools.some(t => t.name === 'guard_unmask_args')) {
-        throw new Error(`Default agent toolset expected 12 exact tools (without guard_unmask_args), got ${agentTools.length}: ${agentTools.map(t => t.name).join(', ')}`);
+        throw new Error(`Agent toolset expected 12 exact tools (without guard_unmask_args), got ${agentTools.length}: ${agentTools.map(t => t.name).join(', ')}`);
       }
       if (agentJsonBytes >= 15 * 1024) {
-        throw new Error(`Default agent tools/list JSON exceeded 15KB limit: ${agentJsonBytes} bytes`);
+        throw new Error(`Agent tools/list JSON exceeded 15KB limit: ${agentJsonBytes} bytes`);
       }
       if (agentZtdsCall.error || agentZtdsCall.result?.isError || !agentZtdsCall.result?.structuredContent?.zeroEgressAttested) {
-        throw new Error(`ztds_sanitize failed backward-compat call under default agent toolset: ${JSON.stringify(agentZtdsCall)}`);
+        throw new Error(`ztds_sanitize failed backward-compat call under agent toolset: ${JSON.stringify(agentZtdsCall)}`);
       }
-      console.log(`[PASS] Wave 3 default agent toolset verified (12 tools, ${agentJsonBytes} bytes < 15KB, full dispatch compat).`);
+      console.log(`[PASS] Wave 3 agent toolset verified (12 tools, ${agentJsonBytes} bytes < 15KB, full dispatch compat).`);
 
-      // 15b. --toolset=core (5), PRIVACYSCRUBBER_TOOLSET=ztds (5), PLUGIN_ROOT -> full (27), plus --unsafe-expose-unmask-rpc (13 / 28)
+      // 15b. --toolset=core (5), PRIVACYSCRUBBER_TOOLSET=ztds (5), PLUGIN_ROOT -> agent (12), plus --unsafe-expose-unmask-rpc (agent 13 / full 31)
       const [coreToolsRes] = await runMcpOneOff(['--toolset=core'], { HOME: tempWave3Home, USERPROFILE: tempWave3Home }, [{ method: 'tools/list' }]);
       const [ztdsToolsRes] = await runMcpOneOff([], { HOME: tempWave3Home, USERPROFILE: tempWave3Home, PRIVACYSCRUBBER_TOOLSET: 'ztds' }, [{ method: 'tools/list' }]);
       const [pluginToolsRes] = await runMcpOneOff([], { HOME: tempWave3Home, USERPROFILE: tempWave3Home, PLUGIN_ROOT: '/tmp/fake-plugin' }, [{ method: 'tools/list' }]);
-      const [optInAgentToolsRes] = await runMcpOneOff(['--unsafe-expose-unmask-rpc'], { HOME: tempWave3Home, USERPROFILE: tempWave3Home }, [{ method: 'tools/list' }]);
+      const [optInAgentToolsRes] = await runMcpOneOff(['--toolset=agent', '--unsafe-expose-unmask-rpc'], { HOME: tempWave3Home, USERPROFILE: tempWave3Home }, [{ method: 'tools/list' }]);
       const [optInFullToolsRes] = await runMcpOneOff(['--toolset=full', '--unsafe-expose-unmask-rpc'], { HOME: tempWave3Home, USERPROFILE: tempWave3Home }, [{ method: 'tools/list' }]);
       if ((coreToolsRes.result?.tools || []).length !== 5 ||
           (ztdsToolsRes.result?.tools || []).length !== 5 ||
-          (pluginToolsRes.result?.tools || []).length !== 27 ||
+          (pluginToolsRes.result?.tools || []).length !== 12 ||
           (optInAgentToolsRes.result?.tools || []).length !== 13 ||
-          (optInFullToolsRes.result?.tools || []).length !== 28) {
+          (optInFullToolsRes.result?.tools || []).length !== 31) {
         throw new Error(`Toolset counts mismatch: core=${coreToolsRes.result?.tools?.length}, ztds=${ztdsToolsRes.result?.tools?.length}, plugin=${pluginToolsRes.result?.tools?.length}, optInAgent=${optInAgentToolsRes.result?.tools?.length}, optInFull=${optInFullToolsRes.result?.tools?.length}`);
       }
-      console.log("[PASS] Wave 3 toolset variants (--toolset=core=5, ztds=5, PLUGIN_ROOT=27, opt-in agent=13, opt-in full=28) verified.");
+      console.log("[PASS] Wave 3 toolset variants (--toolset=core=5, ztds=5, PLUGIN_ROOT=agent 12, opt-in agent=13, opt-in full=31) verified.");
 
       // 15b.1 Verify --help accuracy and opt-in initialize.instructions
       const helpOut = execFileSync(process.execPath, [indexScript, '--help'], { encoding: 'utf8' });
-      if (!helpOut.includes('core (5), agent (12, default), ztds (5), full (27)') || !helpOut.includes('--unsafe-expose-unmask-rpc')) {
+      if (!helpOut.includes('simple (3, default), core (5), agent (12), ztds (5), full (30)') || !helpOut.includes('--unsafe-expose-unmask-rpc') || !helpOut.includes('PRIVACYSCRUBBER_KEY')) {
         throw new Error(`--help output inaccurate: ${helpOut}`);
       }
       const optInInitInstructions = await new Promise((resolve, reject) => {
-        const p = spawn(process.execPath, [indexScript, '--unsafe-expose-unmask-rpc'], {
+        const p = spawn(process.execPath, [indexScript, '--toolset=agent', '--unsafe-expose-unmask-rpc'], {
           env: { ...process.env, HOME: tempWave3Home, USERPROFILE: tempWave3Home }
         });
         let b = '';
@@ -1495,7 +1511,7 @@ async function runMcpSession() {
         { method: 'tools/call', params: { name: 'guard_apply_patch', arguments: { file_path: tempPatchW3, content: 'SAFE_CONFIG=ok\n', create_backup: false } } }
       ]);
       const blockedText = blockedSanitize.result?.content?.[0]?.text || '';
-      if (!blockedSanitize.result?.isError || !blockedText.includes('100 requests')) {
+      if (!blockedSanitize.result?.isError || !blockedText.includes('Today: 100/100')) {
         throw new Error(`Expected daily limit 100 block (without ZTDS_GUARD_LOCAL bypass), got: ${JSON.stringify(blockedSanitize)}`);
       }
       if (cleanAuditBannedRx.test(blockedText) || blockedText.includes('generate_procurement_memo')) {
@@ -1668,8 +1684,8 @@ async function runMcpSession() {
 
       const w4EvalHome = path.join(w4TmpRoot, 'home-eval');
       fs.mkdirSync(w4EvalHome, { recursive: true });
-      fs.writeFileSync(path.join(w4EvalHome, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayStr, count: 0, evalCount: 250 }), 'utf8');
-      const [evalStatus, evalMedErr, evalLimitErr] = await runMcpOneOff(['--toolset=full'], {
+      fs.writeFileSync(path.join(w4EvalHome, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayStr, count: 0, evalCount: 249 }), 'utf8');
+      const [evalStatus, evalMedCall250, evalLimitErr] = await runMcpOneOff(['--toolset=full'], {
         HOME: w4EvalHome,
         USERPROFILE: w4EvalHome,
         PRIVACYSCRUBBER_KEY: evalToken,
@@ -1678,17 +1694,19 @@ async function runMcpSession() {
         PS_LM_PATH: path.resolve(__dirname, 'ps-license-manager.cjs')
       }, [
         { method: 'tools/call', params: { name: 'check_status', arguments: {} } },
-        { method: 'tools/call', params: { name: 'sanitize_text', arguments: { text: 'Patient John Doe', profile: 'Medical' } } },
+        { method: 'tools/call', params: { name: 'sanitize_text', arguments: { text: 'Patient John Doe MRN-123456', profile: 'Medical' } } },
         { method: 'tools/call', params: { name: 'sanitize_text', arguments: { text: 'Contact a@b.com', profile: 'General' } } }
       ], ['--require', w4ScopePreload]);
-      if (!String(evalStatus.result?.content?.[0]?.text || '').includes('Tier: EVAL')) {
-        throw new Error(`Wave 4 Test 16c check_status must report Tier: EVAL: ${evalStatus.result?.content?.[0]?.text}`);
+      if (!String(evalStatus.result?.content?.[0]?.text || '').includes('Tier: EVAL') || !String(evalStatus.result?.content?.[0]?.text || '').includes('All 30 profiles included')) {
+        throw new Error(`Wave 4 Test 16c check_status must report Tier: EVAL with 30 profiles: ${evalStatus.result?.content?.[0]?.text}`);
       }
-      if (!evalMedErr.result?.isError || !String(evalMedErr.result?.content?.[0]?.text || '').includes('PROFILE_NOT_LICENSED')) {
-        throw new Error(`Wave 4 Test 16c EVAL must reject explicit Medical profile: ${JSON.stringify(evalMedErr)}`);
+      const evalMedText = String(evalMedCall250.result?.content?.[0]?.text || '');
+      if (evalMedCall250.result?.isError || evalMedText.includes('John Doe') || evalMedText.includes('MRN-123456')) {
+        throw new Error(`Wave 4 Test 16c EVAL call #250 must allow Medical profile (5k trial across 30 profiles): ${JSON.stringify(evalMedCall250)}`);
       }
-      if (!evalLimitErr.result?.isError || !String(evalLimitErr.result?.content?.[0]?.text || '').includes('250 requests')) {
-        throw new Error(`Wave 4 Test 16c EVAL must enforce 250/day limit: ${JSON.stringify(evalLimitErr)}`);
+      const evalLimitText = String(evalLimitErr.result?.content?.[0]?.text || '');
+      if (!evalLimitErr.result?.isError || !evalLimitText.includes('250/250') || !evalLimitText.includes('250 requests') || !evalLimitText.includes('npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>')) {
+        throw new Error(`Wave 4 Test 16c EVAL call #251 must enforce 250/day limit with activate command: ${JSON.stringify(evalLimitErr)}`);
       }
 
       const [medStatus, finBlocked, medOk] = await runMcpOneOff(['--toolset=full'], {
@@ -1773,11 +1791,15 @@ async function runMcpSession() {
       }
       console.log("[PASS] Wave 4 Test 16d: Free file/batch caps and ReDoS custom-rule filter verified.");
 
-      // 16e. pii-masking-run.js quota fail-closed & Python server.py non-recursion + crypto license + session isolation + JWT suppression
+      // 16e. pii-masking-run.js quota fail-closed (call #100 allowed, call #101 blocked) & Python server.py non-recursion + crypto license + session isolation + JWT suppression
       fs.writeFileSync(path.join(w4SafeHome, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayStr, count: 99, evalCount: 0 }), 'utf8');
+      const allowed100Cli = await runCli(['--', 'echo', 'Secret alice@acme.com'], null, { HOME: w4SafeHome, USERPROFILE: w4SafeHome });
+      if (allowed100Cli.code !== 0 || allowed100Cli.stdout.includes('alice@acme.com') || !allowed100Cli.stdout.includes('[EMAIL_1]')) {
+        throw new Error(`Wave 4 Test 16e pii-masking-run must allow call #100 (count 99 -> 100): code=${allowed100Cli.code}, out=${allowed100Cli.stdout}`);
+      }
       const blockedCli = await runCli(['--', 'echo', 'Secret alice@acme.com'], null, { HOME: w4SafeHome, USERPROFILE: w4SafeHome });
       if (blockedCli.code === 0 || blockedCli.stdout.includes('alice@acme.com')) {
-        throw new Error(`Wave 4 Test 16e pii-masking-run failed open at count=99: code=${blockedCli.code}, out=${blockedCli.stdout}`);
+        throw new Error(`Wave 4 Test 16e pii-masking-run failed open at count=100: code=${blockedCli.code}, out=${blockedCli.stdout}`);
       }
 
       const w4PyCheck = await new Promise((resolve, reject) => {
@@ -1825,7 +1847,8 @@ async function runMcpSession() {
           const stRes = await sendPy(2, 'tools/call', { name: 'check_status', arguments: {} });
           const sA = await sendPy(3, 'tools/call', { name: 'sanitize_text', arguments: { text: 'Email secret-a@corp.io and eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.signature12345', session_id: 'agent-A' } });
           const sB = await sendPy(4, 'tools/call', { name: 'reveal_text', arguments: { text: 'Leak [EMAIL_1]', session_id: 'agent-B' } });
-          const fpJwt = await sendPy(5, 'tools/call', { name: 'mark_false_positive', arguments: { token: '[JWT_1]', session_id: 'agent-A' } });
+          const jwtTok = ((sA.result?.content?.[0]?.text || '').match(/\[(?:SECRET|JWT|JWT_TOKEN)_\d+\]/) || ['[SECRET_1]'])[0];
+          const fpJwt = await sendPy(5, 'tools/call', { name: 'mark_false_positive', arguments: { token: jwtTok, session_id: 'agent-A' } });
           clearTimeout(t);
           pyP.kill();
           resolve({ stRes, sA, sB, fpJwt });

@@ -274,8 +274,17 @@ try {
     console.error("❌ Test 10 failed: Free tier specialized profile must truncate at 5,000 chars.");
     process.exit(1);
   }
-  if (!freeIndustry.upsellNotice || !freeIndustry.upsellNotice.includes('tier=teams&trial=true') || !freeIndustry.upsellNotice.includes('profile=medical') || !freeIndustry.upsellNotice.includes('npx @privacyscrubber/mcp-server trial')) {
-    console.error("❌ Test 10 failed: truncateIfFree upsellNotice missing profile-aware trial URL or CLI command:", freeIndustry.upsellNotice);
+  const mcpShared = require('./mcp-shared.cjs');
+  const upsellSample = mcpShared.formatMcpUpsell({ tier: 'teams', medium: 'truncation', profile: 'medical' });
+  if (
+    freeIndustry.processedChars !== 5000 ||
+    freeIndustry.totalChars !== 6000 ||
+    !freeIndustry.truncation ||
+    freeIndustry.truncation.profile !== 'Medical' ||
+    !upsellSample.includes('https://privacyscrubber.com/pricing/') ||
+    !upsellSample.includes('npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>')
+  ) {
+    console.error("❌ Test 10 failed: truncateIfFree metadata / formatMcpUpsell contract mismatch:", freeIndustry, upsellSample);
     process.exit(1);
   }
 
@@ -292,7 +301,14 @@ try {
     console.error("❌ Test 10 failed: PRO tier must not truncate payloads regardless of character limit.");
     process.exit(1);
   }
-  console.log("✅ Test 10 passed: Quota enforcement (5k vertical trial, 15k universal, unlimited PRO & profile-aware trial funnel) verified.");
+  // Whitespace boundary: never cut mid-token
+  const wsSample = 'word '.repeat(999) + 'john@example.com tail';
+  const wsCut = truncateIfFree(wsSample, false, 5002, 'General');
+  if (!wsCut.wasTruncated || wsCut.processedText.includes('john@') || wsCut.processedText.length > 5002 || wsCut.processedChars !== wsCut.processedText.length) {
+    console.error("❌ Test 10 failed: Free tier truncation must cut on whitespace before the limit:", wsCut.processedText.slice(-40));
+    process.exit(1);
+  }
+  console.log("✅ Test 10 passed: Quota enforcement (5k vertical trial, 15k universal, unlimited PRO, whitespace-boundary cut) verified.");
 
   // Test Case 11: Toolset Resolution Precedence & AWS Secret Access Key Detection
   console.log("\n[Test 11] Testing resolveActiveToolset precedence and AWS Secret Access Key rule...");
@@ -301,16 +317,16 @@ try {
     console.error("❌ Test 11 failed: resolveActiveToolset / TOOLSET_NAMES not exported.");
     process.exit(1);
   }
-  if (TOOLSET_NAMES.core.size !== 5 || TOOLSET_NAMES.agent.size !== 12 || TOOLSET_NAMES.agent.has('guard_unmask_args') || TOOLSET_NAMES.ztds.size !== 5 || TOOLSET_NAMES.full !== null) {
+  if (!TOOLSET_NAMES.simple || TOOLSET_NAMES.simple.size !== 3 || TOOLSET_NAMES.core.size !== 5 || TOOLSET_NAMES.agent.size !== 12 || TOOLSET_NAMES.agent.has('guard_unmask_args') || TOOLSET_NAMES.ztds.size !== 5 || TOOLSET_NAMES.full !== null) {
     console.error("❌ Test 11 failed: TOOLSET_NAMES sizes invalid.");
     process.exit(1);
   }
-  if (resolveActiveToolset([], {}) !== 'agent') {
-    console.error("❌ Test 11 failed: default toolset must be 'agent'.");
+  if (resolveActiveToolset([], {}) !== 'simple') {
+    console.error("❌ Test 11 failed: default toolset must be 'simple'.");
     process.exit(1);
   }
-  if (resolveActiveToolset([], { PLUGIN_ROOT: '/tmp/plugin' }) !== 'full') {
-    console.error("❌ Test 11 failed: PLUGIN_ROOT must default to 'full'.");
+  if (resolveActiveToolset([], { PLUGIN_ROOT: '/tmp/plugin' }) !== 'agent') {
+    console.error("❌ Test 11 failed: PLUGIN_ROOT must default to 'agent'.");
     process.exit(1);
   }
   if (resolveActiveToolset([], { PRIVACYSCRUBBER_TOOLSET: 'core', PLUGIN_ROOT: '/tmp/plugin' }) !== 'core') {

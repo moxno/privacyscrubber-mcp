@@ -1,0 +1,6 @@
+interface:
+  display_name: "PrivacyScrubber ZTDS Guard"
+  short_description: "Mask PII, PHI, and .env/API secrets in local memory before AI egress"
+  default_prompt: "Use PrivacyScrubber MCP guard tools to mask PII and secrets before reading files, inspecting diffs, or running commands."
+policy:
+  allow_implicit_invocation: true

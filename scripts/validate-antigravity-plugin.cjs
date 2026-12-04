@@ -218,7 +218,8 @@ function runColdRoomMcpTest(pluginRoot, pluginData) {
 
       const listRes = await send(2, "tools/list", {});
       const names = new Set((listRes.tools || []).map((t) => t.name));
-      for (const reqTool of ["sanitize_text", "reveal_text", "audit_context", "guard_read_file", "guard_exec", "ztds_sanitize", "ztds_restore"]) {
+      assert.strictEqual(names.size, 12, `Expected 12 tools for default PLUGIN_ROOT agent toolset, got ${names.size}`);
+      for (const reqTool of ["sanitize_text", "reveal_text", "audit_context", "guard_read_file", "guard_exec", "guard_git_diff", "check_status"]) {
         assert(names.has(reqTool), `Missing expected MCP tool in cold-room list: ${reqTool}`);
       }
 
@@ -270,6 +271,7 @@ async function main() {
     "mcp_config.json",
     "hooks.json",
     "package.json",
+    "mcp-shared.cjs",
     "scrubber-core.cjs",
     "ps-license-manager.cjs",
     "ps-pii-engine.cjs",
@@ -312,7 +314,7 @@ async function main() {
     });
     assert.strictEqual(allowCmd.decision, "allow", "Hook must allow benign npm test");
 
-    for (const badPath of ["/repo/sub/../.env", "/home/dev/.aws/credentials", "/home/dev/.privacyscrubber/license.key"]) {
+    for (const badPath of ["/repo/sub/../.env", "/home/dev/.aws/credentials", "/home/dev/.privacyscrubber/license", "/home/dev/.privacyscrubber/license.key"]) {
       const denyExtraRead = runHookCheck(pluginRoot, {
         hookEventName: "PreToolUse",
         toolCall: { name: "read_file", args: { Path: badPath } },

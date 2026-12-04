@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "privacyscrubber-mcp"
-version = "2.5.6"
+version = "2.5.7"
 description = "Local PII & secrets firewall MCP Server for Claude, Cursor, and Windsurf. Hides keys and personal details on your device and restores them locally."
 readme = "README.md"
 authors = [

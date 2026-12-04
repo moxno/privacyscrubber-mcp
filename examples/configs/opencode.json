@@ -1,0 +1,9 @@
+{
+  "mcp": {
+    "privacyscrubber": {
+      "type": "local",
+      "command": ["npx", "-y", "@privacyscrubber/mcp-server", "--toolset=agent"],
+      "enabled": true
+    }
+  }
+}

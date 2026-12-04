@@ -6,14 +6,14 @@ const path = require("path");
 const MAX_STDIN_BYTES = 1024 * 1024;
 
 const SENSITIVE_FILE_RX =
-  /(?:^|\/)(?:\.env(?:\.[a-zA-Z0-9._-]+)?|\.en[?*\[]|\.env[*?\[]|\.e[?*\[]v|\.\?nv|\*\.env|id_rsa(?:\.[a-z0-9]+)?|id_rs[?*\[]|id_ed25519(?:\.[a-z0-9]+)?|id_ed2551[?*\[]|id_ecdsa(?:\.[a-z0-9]+)?|id_ecds[?*\[]|id_dsa(?:\.[a-z0-9]+)?|.*\.pem|.*\.key|.*\.p12|.*\.pfx|.*\.jks|.*\.keystore|.*\.kdbx|\.aws\/(?:credentials|config|[*?\[]+)|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|\.pgpass|\.my\.cnf|application_default_credentials\.json|.*service[-_]?account.*\.json|.*credentials.*\.json|(?:.*)?terraform\.tfstate(?:\.backup)?|\*\.tfstate|.*\.tfvars(?:\.json)?|\.vault-token|.*secret.*\.(?:json|ya?ml|env|txt|toml)|license\.key)$/i;
+  /(?:^|\/)(?:\.env(?:\.[a-zA-Z0-9._-]+)?|\.en[?*\[]|\.env[*?\[]|\.e[?*\[]v|\.\?nv|\*\.env|id_rsa(?:\.[a-z0-9]+)?|id_rs[?*\[]|id_ed25519(?:\.[a-z0-9]+)?|id_ed2551[?*\[]|id_ecdsa(?:\.[a-z0-9]+)?|id_ecds[?*\[]|id_dsa(?:\.[a-z0-9]+)?|.*\.pem|.*\.key|.*\.p12|.*\.pfx|.*\.jks|.*\.keystore|.*\.kdbx|\.aws\/(?:credentials|config|[*?\[]+)|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|\.pgpass|\.my\.cnf|application_default_credentials\.json|.*service[-_]?account.*\.json|.*credentials.*\.json|(?:.*)?terraform\.tfstate(?:\.backup)?|\*\.tfstate|.*\.tfvars(?:\.json)?|\.vault-token|.*secret.*\.(?:json|ya?ml|env|txt|toml)|\.privacyscrubber\/license(?:\.key)?|license\.key)$/i;
 
 const SAFE_TEMPLATE_RX = /\.(?:example|sample|template|dist|schema)(?:\.json)?$/i;
 const INVISIBLE_CHARS_RX = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF\u00AD]/g;
 const SAFE_CMD_TEMPLATE_TOKEN_RX = /(?:^|(?<=[\s"'`=<,;:|&(\[]))[^\s"'`;|&<>()]*(?:\.(?:example|sample|template|dist|schema)(?:\.json)?)(?=$|[\s"'`;|&>,)\]])/gi;
 
 const SHELL_READER_CMD_RX =
-  /(?:^|[;&|`(]\s*)(?:env\s+|sudo\s+|timeout\s+\S+\s+)?(?:cat|type|head|tail|less|more|bat|nl|tac|rev|od|xxd|hexdump|strings|base64|base32|openssl|gpg|sed|awk|grep|egrep|fgrep|rg|ripgrep|jq|yq|cp|mv|scp|rsync|tar|zip|unzip|curl|wget)\b[^\n|;&`)]*(?:(?:^|[\s"'=/])\.env(?:\.[a-zA-Z0-9_-]+)?\b|\.en[?*\[][^\s;|&\n]*|\.e[?*\[ ]v[^\s;|&\n]*|\.\?nv\b|\.env[*?\[][^\s;|&\n]*|\*\.env\b|id_rsa|id_rs[?*\[][^\s;|&\n]*|id_ed25519|id_ed2551[?*\[][^\s;|&\n]*|id_ecdsa|id_ecds[?*\[][^\s;|&\n]*|(?:[^\s"'`|;&>]+|\*)\.(?:pem|key|p12|pfx)\b|\.aws\/credentials|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|credentials\.json|terraform\.tfstate|\.tfvars\b|license\.key|\bsecrets?\.(?:json|ya?ml|env|txt|toml)\b)/i;
+  /(?:^|[;&|`(]\s*)(?:env\s+|sudo\s+|timeout\s+\S+\s+)?(?:cat|type|head|tail|less|more|bat|nl|tac|rev|od|xxd|hexdump|strings|base64|base32|openssl|gpg|sed|awk|grep|egrep|fgrep|rg|ripgrep|jq|yq|cp|mv|scp|rsync|tar|zip|unzip|curl|wget)\b[^\n|;&`)]*(?:(?:^|[\s"'=/])\.env(?:\.[a-zA-Z0-9_-]+)?\b|\.en[?*\[][^\s;|&\n]*|\.e[?*\[ ]v[^\s;|&\n]*|\.\?nv\b|\.env[*?\[][^\s;|&\n]*|\*\.env\b|id_rsa|id_rs[?*\[][^\s;|&\n]*|id_ed25519|id_ed2551[?*\[][^\s;|&\n]*|id_ecdsa|id_ecds[?*\[][^\s;|&\n]*|(?:[^\s"'`|;&>]+|\*)\.(?:pem|key|p12|pfx)\b|\.aws\/credentials|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|credentials\.json|terraform\.tfstate|\.tfvars\b|\.privacyscrubber\/license(?:\.key)?|license\.key|\bsecrets?\.(?:json|ya?ml|env|txt|toml)\b)/i;
 
 const SHELL_ENV_DUMP_RX =
   /(?:^|[;&|`(]\s*)(?:printenv|env\s*(?:$|[|;&])|export\s+-p|aws\s+configure\s+(?:get|export-credentials)|gcloud\s+auth\s+print-access-token|gh\s+auth\s+token|(?:source|\.)\s+[^\n|;&]*\.env\b)|(?<!<)<\s*(?!<)[^\s|;&]*\.env\b/i;
@@ -21,7 +21,7 @@ const SHELL_ENV_DUMP_RX =
 const SHELL_GIT_BLOB_RX = /\bgit\s+(?:show|diff|cat-file|grep)\b[^\n|;&]*\.env\b/i;
 
 const SHELL_INLINE_INTERP_RX =
-  /(?:^|[;&|`(]\s*)(?:python3?|node|ruby|perl|php|sh|bash|zsh)\b[^\n|;&]*(?:\.env\b|\.en[?*\[]|id_rsa|id_rs[?*\[]|id_ed25519|id_ecdsa|\.pem\b|\.key\b|\.aws\/credentials|\.kube\/config|\.git-credentials|terraform\.tfstate|license\.key)/i;
+  /(?:^|[;&|`(]\s*)(?:python3?|node|ruby|perl|php|sh|bash|zsh)\b[^\n|;&]*(?:\.env\b|\.en[?*\[]|id_rsa|id_rs[?*\[]|id_ed25519|id_ecdsa|\.pem\b|\.key\b|\.aws\/credentials|\.kube\/config|\.git-credentials|terraform\.tfstate|\.privacyscrubber\/license(?:\.key)?|license\.key)/i;
 
 function respond(obj) {
   process.stdout.write(JSON.stringify(obj) + "\n");
@@ -64,7 +64,7 @@ function isSensitiveFile(rawPath) {
 function hasOnlySafeTemplateRefs(cmd) {
   const matches = cmd.match(/[^\s"'`;|&()]*(?:\.env[^\s"'`;|&()]*|\.tfvars[^\s"'`;|&()]*)/gi);
   if (!matches || matches.length === 0) return false;
-  if (/(?:id_rsa|id_ed25519|id_ecdsa|\.pem\b|\.key\b|\.p12\b|\.pfx\b|\.aws\/|\.kube\/|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|credentials\.json|terraform\.tfstate|license\.key|secrets?\.)/i.test(cmd)) {
+  if (/(?:id_rsa|id_ed25519|id_ecdsa|\.pem\b|\.key\b|\.p12\b|\.pfx\b|\.aws\/|\.kube\/|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|credentials\.json|terraform\.tfstate|\.privacyscrubber\/license(?:\.key)?|license\.key|secrets?\.)/i.test(cmd)) {
     return false;
   }
   return matches.every((token) => SAFE_TEMPLATE_RX.test(token));

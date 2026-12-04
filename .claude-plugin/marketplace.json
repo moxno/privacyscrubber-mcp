@@ -1,0 +1,20 @@
+{
+  "name": "privacyscrubber-plugins",
+  "owner": {
+    "name": "Ilya Sibiryakov (BrandMeWeb)",
+    "email": "support@privacyscrubber.com",
+    "url": "https://privacyscrubber.com"
+  },
+  "metadata": {
+    "description": "Official PrivacyScrubber Zero-Trust Data Sanitization (ZTDS) plugins for Claude Code."
+  },
+  "plugins": [
+    {
+      "name": "privacyscrubber",
+      "source": "./",
+      "version": "2.5.7",
+      "description": "Zero-Trust Data Sanitization (ZTDS) local firewall for PII, PHI, and .env/API secrets in local memory with PreToolUse hooks and 30 industry compliance profiles.",
+      "category": "security"
+    }
+  ]
+}

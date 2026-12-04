@@ -1,0 +1,17 @@
+{
+  "description": "PrivacyScrubber ZTDS PreToolUse guard routing sensitive file reads and shell commands through local memory sanitization",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/pii-masking-run.js\" --hook",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

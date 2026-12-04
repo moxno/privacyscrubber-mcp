@@ -13,8 +13,8 @@ startCommand:
         description: "Optional PRO, TEAMS, or Developer SDK license key. Leave blank to run on the Free tier."
   commandFunction: |-
     (config) => ({
-      command: 'npx',
-      args: ['-y', '@privacyscrubber/mcp-server'],
+      command: 'node',
+      args: ['/app/index.js'],
       env: {
         PRIVACYSCRUBBER_KEY: (config && config.PRIVACYSCRUBBER_KEY) || ''
       }

@@ -1,7 +1,7 @@
 {
   "manifest_version": "0.3",
   "name": "privacyscrubber/pii-masking-mcp",
-  "version": "2.5.6",
+  "version": "2.5.7",
   "description": "Local PII & secrets firewall MCP server for Claude, Cursor, Windsurf, and AI agents. Hide API keys and customer data on your device before prompts leave your machine and restore real values locally.",
   "author": {
     "name": "PrivacyScrubber",
@@ -21,6 +21,18 @@
     }
   },
   "tools": [
+    {
+      "name": "mask_text",
+      "description": "Mask private data in text before an AI model sees it (placeholders like [EMAIL_1]); real values stay in local memory."
+    },
+    {
+      "name": "restore_text",
+      "description": "Put the real values back into a text that contains placeholders like [EMAIL_1]."
+    },
+    {
+      "name": "mask_path",
+      "description": "Mask private data in a local file or a whole folder; returns masked content and a per-file summary."
+    },
     {
       "name": "sanitize_text",
       "description": "STEP 1: Call this first before sending user text, code, or logs to an LLM. Hides PII, API keys, and secrets on your device with safe tags like [EMAIL_1] and [API_KEY_1], keeping originals in local memory."

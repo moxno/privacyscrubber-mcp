@@ -37,17 +37,42 @@ import zlib from 'zlib';
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const mcpShared = require('./mcp-shared.cjs');
+const {
+  FREE_TIER_DAILY_LIMIT,
+  EVAL_TIER_DAILY_LIMIT,
+  PSR2_STATEMENTS,
+  psr2Sha256,
+  evaluateLicenseStatus,
+  getUsageFilePath,
+  readUsageStateFromDisk,
+  incrementDailyUsage,
+  formatMcpUpsell,
+  buildFeedbackUrl: sharedBuildFeedbackUrl,
+  cutAtWhitespaceBoundary: sharedCutAtWhitespaceBoundary,
+  resolveConfigPath,
+  loadCustomRulesFromDisk,
+  decodeEmlOrRtfContent,
+  setPiiEngineGetter,
+  looksLikePlaceholderKey: sharedLooksLikePlaceholderKey,
+  getCanonicalLicenseFilePath
+} = mcpShared;
 
 // Version is sourced from mcp-server/package.json.
 // build.js syncs mcp-server/package.json from root package.json on every build.
 // Never hardcode the version — bump package.json at root instead.
 const MCP_VERSION = require('./package.json').version;
 
-// CLI Command Intercept (init / install / setup / uninstall / doctor / star / trial / memo / help)
+// CLI Command Intercept (init / install / setup / uninstall / activate / deactivate / status / doctor / star / trial / memo / help)
 const rawCliArgs = process.argv.slice(2);
 const cliArgs = rawCliArgs;
 
 export const TOOLSET_NAMES = {
+  simple: new Set([
+    'mask_text',
+    'restore_text',
+    'mask_path'
+  ]),
   core: new Set([
     'sanitize_text',
     'reveal_text',
@@ -94,15 +119,28 @@ export function resolveActiveToolset(args = rawCliArgs, env = process.env) {
     candidate = String(env.PRIVACYSCRUBBER_TOOLSET).trim().toLowerCase();
   }
   if (!candidate && env && env.PLUGIN_ROOT) {
-    return 'full';
+    return 'agent';
   }
-  if (!candidate) return 'agent';
+  if (!candidate) return DEFAULT_TOOLSET;
   if (Object.prototype.hasOwnProperty.call(TOOLSET_NAMES, candidate)) {
     return candidate;
   }
-  process.stderr.write(`[PrivacyScrubber MCP] Warning: Unknown toolset '${candidate}'. Valid values: core, agent, ztds, full. Defaulting to 'agent'.\n`);
-  return 'agent';
+  process.stderr.write(`[PrivacyScrubber MCP] Warning: Unknown toolset '${candidate}'. Valid values: ${Object.keys(TOOLSET_NAMES).join(', ')}. Defaulting to '${DEFAULT_TOOLSET}'.\n`);
+  return DEFAULT_TOOLSET;
 }
+
+export const DEFAULT_TOOLSET = 'simple';
+
+// Simple-toolset & legacy tool aliases map onto canonical handlers (existing tool names keep working everywhere).
+export const TOOL_NAME_ALIASES = {
+  mask_text: 'sanitize_text',
+  restore_text: 'reveal_text',
+  scrub_text: 'sanitize_text',
+  scrub_file: 'sanitize_file',
+  get_session_stats: 'guard_session_info',
+  clear_session: 'guard_session_reset',
+  reset_session: 'guard_session_reset'
+};
 
 const activeToolset = resolveActiveToolset(rawCliArgs, process.env);
 const allowExposeUnmaskRpc = rawCliArgs.includes('--unsafe-expose-unmask-rpc') || process.env.PRIVACYSCRUBBER_EXPOSE_UNMASK_RPC === '1';
@@ -110,19 +148,23 @@ const allowExecUnmask = rawCliArgs.includes('--allow-exec-unmask') || process.en
 
 if (rawCliArgs.includes('--help') || rawCliArgs.includes('-h') || rawCliArgs.includes('help')) {
   console.log(`PrivacyScrubber MCP Server v${MCP_VERSION} — Local AI Firewall (Hide PII & Secrets Before LLMs See Them)`);
+  const fullCount = 30;
   console.log('\nUsage:');
-  console.log('  npx @privacyscrubber/mcp-server                  Start local MCP server over stdio (default toolset: agent)');
-  console.log('  npx @privacyscrubber/mcp-server --toolset=<mode> Choose exposed tools: core (5), agent (12, default), ztds (5), full (27)');
-  console.log('  npx @privacyscrubber/mcp-server --unsafe-expose-unmask-rpc  Allow direct tool-argument unmasking (agent: 13, full: 28)');
+  console.log('  npx -y @privacyscrubber/mcp-server install       Configure your AI IDEs (then restart the IDE)');
+  console.log('  npx -y @privacyscrubber/mcp-server activate <KEY> Activate license locally (~/.privacyscrubber/license, no restart)');
+  console.log('  npx @privacyscrubber/mcp-server status           Show active license tier, key source, and daily quota');
+  console.log('  npx @privacyscrubber/mcp-server deactivate       Remove stored local license file');
+  console.log('  npx @privacyscrubber/mcp-server                  Start local MCP server over stdio (default toolset: simple)');
+  console.log(`  npx @privacyscrubber/mcp-server --toolset=<mode> Choose exposed tools: simple (3, default), core (5), agent (12), ztds (5), full (${fullCount})`);
+  console.log(`  npx @privacyscrubber/mcp-server --unsafe-expose-unmask-rpc  Allow direct tool-argument unmasking (agent: 13, full: ${fullCount + 1})`);
   console.log('  npx @privacyscrubber/mcp-server doctor           Verify local setup (Node, engine, MCP RPC, hooks, license, IDE configs)');
   console.log('  npx @privacyscrubber/mcp-server --wrap <cmd>     Wrap any 3rd-party MCP server with automatic local PII/secret masking');
-  console.log('  npx @privacyscrubber/mcp-server init             Auto-configure Claude, Cursor, Windsurf, Cline, Zed, Codex');
   console.log('  npx @privacyscrubber/mcp-server uninstall        Remove from AI IDE configurations');
-  console.log('  npx @privacyscrubber/mcp-server trial            Start a free 7-day B2B TEAMS/SDK trial');
-  console.log('  npx @privacyscrubber/mcp-server memo             Generate a 1-page CISO/VP approval & ROI memo');
-  console.log('  npx @privacyscrubber/mcp-server star             Star PrivacyScrubber & ZTDS on GitHub');
+  console.log('  npx @privacyscrubber/mcp-server trial            Plans, limits and a free 7-day trial');
+  console.log('  npx @privacyscrubber/mcp-server memo             Generate a 1-page approval memo');
   console.log('\nEnvironment:');
-  console.log('  PRIVACYSCRUBBER_TOOLSET=core|agent|ztds|full     Override default toolset (default: agent)');
+  console.log('  PRIVACYSCRUBBER_TOOLSET=simple|core|agent|ztds|full  Override default toolset (default: simple)');
+  console.log('  PRIVACYSCRUBBER_KEY=<license key>                     Optional env override (or run "activate <KEY>" for ~/.privacyscrubber/license; Free tier: 100 masking calls/day).');
   process.exit(0);
 }
 if (rawCliArgs.includes('--star') || rawCliArgs.includes('star')) {
@@ -147,7 +189,10 @@ if (rawCliArgs.includes('--trial') || rawCliArgs.includes('trial')) {
   console.log('     - Developer SDK ($299/mo, backend/RAG):  https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_cli');
   console.log('     - Solo PRO ($15/mo or $110 Lifetime):    https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_cli');
   console.log('');
-  console.log('  3. Need budget or CISO approval?');
+  console.log('  3. Activate in 1 command (no IDE restart required):');
+  console.log('     npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>');
+  console.log('');
+  console.log('  4. Need budget or CISO approval?');
   console.log('     Run: npx @privacyscrubber/mcp-server memo');
   console.log('======================================================================\n');
   process.exit(0);
@@ -160,6 +205,21 @@ if (rawCliArgs.includes('--memo') || rawCliArgs.includes('memo')) {
 if (rawCliArgs.includes('--hook') || rawCliArgs.includes('--wrap')) {
   await import('./pii-masking-run.js');
   await new Promise(() => {});
+}
+if (cliArgs[0] === 'activate' || cliArgs[0] === '--activate') {
+  const { runActivate } = await import('./install.js');
+  const res = await runActivate(cliArgs.slice(1));
+  process.exit(res && res.ok ? 0 : 1);
+}
+if (cliArgs[0] === 'deactivate' || cliArgs[0] === '--deactivate') {
+  const { runDeactivate } = await import('./install.js');
+  const res = await runDeactivate(cliArgs.slice(1));
+  process.exit(res && res.ok ? 0 : 1);
+}
+if (cliArgs[0] === 'status' || cliArgs[0] === '--status') {
+  const { runStatus } = await import('./install.js');
+  const res = await runStatus(cliArgs.slice(1));
+  process.exit(res && res.ok !== false ? 0 : 1);
 }
 if (cliArgs[0] === 'doctor' || cliArgs[0] === '--doctor') {
   const { runDoctor } = await import('./install.js');
@@ -218,6 +278,11 @@ function ensureEngineInitialized() {
   return { PrivacyScrubberCore, LicenseManager, piiEngine };
 }
 
+setPiiEngineGetter(() => {
+  ensureEngineInitialized();
+  return piiEngine;
+});
+
 export const CANONICAL_INDUSTRY_PROFILES = [
   'General', 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA',
   'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting',
@@ -270,7 +335,8 @@ export function resolveRequestedProfile(args, defaultProfile = 'General') {
     universal: 'General',
     baseline: 'General',
     dev_secrets: 'dev',
-    privilege: 'legal'
+    privilege: 'legal',
+    'social-media': 'marketing'
   };
   if (ztdsAliasMap[candidate.toLowerCase()]) {
     candidate = ztdsAliasMap[candidate.toLowerCase()];
@@ -1203,7 +1269,7 @@ function mcpLog(msg) {
   process.stderr.write(msg);
 }
 
-// Secrets detection patterns — defined once here, shared by detectSecrets() and performSanitization()
+// Secrets detection patterns — defined once here, used by PRECOMPILED_MCP_SECRETS_RULES
 const DEVOPS_SECRETS_DETECTOR = [
     { name: 'Private Cryptographic Key (PEM Block)', regex: /-----BEGIN (?:RSA |EC |PGP |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]{10,8192}?-----END (?:RSA |EC |PGP |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, label: 'SECRET' },
     { name: 'Private Cryptographic Key (Header)', regex: /-----BEGIN (?:RSA |EC |PGP |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g, label: 'SECRET' },
@@ -1240,27 +1306,31 @@ const DEVOPS_SECRETS_DETECTOR = [
 let preExpiryNoticeEmitted = false;
 let expiredNoticeEmitted = false;
 
-const PRO_ELIGIBLE_TIERS = new Set([
-  'PRO',
-  'TEAMS',
-  'SDK',
-  'SDK_INTERNAL',
-  'SDK_OEM',
-  'ENTERPRISE',
-  'ENTERPRISE_AIRGAP',
-  'OEM'
-]);
-
 function canonicalProfileSlug(profileName) {
   const lower = String(profileName || 'general').trim().toLowerCase();
   if (!lower || lower === 'universal' || lower === 'baseline' || lower === 'general') return 'general';
   if (lower === 'dev_secrets') return 'dev';
   if (lower === 'privilege') return 'legal';
+  if (lower === 'social-media') return 'marketing';
   ensureEngineInitialized();
   if (piiEngine && piiEngine.PROFILE_ALIAS_MAP && piiEngine.PROFILE_ALIAS_MAP[lower]) {
     return String(piiEngine.PROFILE_ALIAS_MAP[lower]).trim().toLowerCase();
   }
   return lower;
+}
+
+const KNOWN_PROFILE_SLUGS = new Set(CANONICAL_INDUSTRY_PROFILES.map((p) => p.toLowerCase()));
+
+export function isKnownProfileSlug(slug) {
+  return KNOWN_PROFILE_SLUGS.has(String(slug || '').trim().toLowerCase());
+}
+
+export function buildUnknownProfileError(requested) {
+  return [
+    `Error: Unknown profile '${requested}'.`,
+    `Valid profiles: ${CANONICAL_INDUSTRY_PROFILES.join(', ')}.`,
+    `Common aliases are also accepted, e.g. hipaa/healthcare -> Medical, fintech/pci -> Finance, gdpr -> Compliance, devops -> Engineering, universal -> General. Use 'auto' to pick a profile from the text.`
+  ].join('\n');
 }
 
 function toCanonicalDisplayProfile(slug) {
@@ -1269,121 +1339,31 @@ function toCanonicalDisplayProfile(slug) {
   return found || (norm.charAt(0).toUpperCase() + norm.slice(1));
 }
 
-function checkLicenseStatus() {
-  const key = (
-    process.env.PRIVACYSCRUBBER_KEY ||
-    process.env.PRIVACYSCRUBBER_LICENSE_KEY ||
-    process.env.ZTDS_LICENSE ||
-    process.env.ZTDS_LICENSE_KEY ||
-    ""
-  ).trim();
-  if (!key) {
-    return {
-      isPro: false,
-      isEval: false,
-      key: '',
-      type: null,
-      allowedProfiles: null,
-      allowedProfilesSet: null,
-      specializedProfiles: false,
-      error: "No license key provided."
-    };
-  }
-
-  const lm = ensureLicenseManager();
-  const result = lm.validate(key);
-
-  if (!result.valid) {
-    const reason = result.reason || "Invalid license format or signature.";
-    const isExpired = /expired/i.test(reason);
-    if (isExpired && !expiredNoticeEmitted) {
-      expiredNoticeEmitted = true;
-      mcpLog(`${colors.redBold}[PrivacyScrubber] Your 7-Day B2B Pilot / License Key has EXPIRED (${reason}). Reverted to Free Tier.${colors.reset}\n${colors.cyan}Activate Commercial TEAMS ($99/mo flat) or SDK ($299/mo): https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=pilot_expired&utm_campaign=pilot_conversion${colors.reset}\n${colors.cyan}Generate CISO Budget Memo: npx @privacyscrubber/mcp-server memo${colors.reset}\n`);
-    } else if (process.env.DEBUG_PRIVACYSCRUBBER) {
-      mcpLog(`[License] Key validation notice: ${reason}`);
-    }
-    return {
-      isPro: false,
-      isEval: false,
-      key: '',
-      type: null,
-      allowedProfiles: null,
-      allowedProfilesSet: null,
-      specializedProfiles: false,
-      expired: isExpired,
-      error: reason
-    };
-  }
-
-  const rawTier = String(result.tier || '').toUpperCase().trim();
-  const isEval = rawTier === 'EVAL' || rawTier === 'EVALUATION';
-  const isProTier = !isEval && PRO_ELIGIBLE_TIERS.has(rawTier);
-
-  if (!isEval && !isProTier) {
-    return {
-      isPro: false,
-      isEval: false,
-      key: '',
-      type: rawTier || null,
-      allowedProfiles: null,
-      allowedProfilesSet: null,
-      specializedProfiles: false,
-      error: "License tier is not active for commercial entitlements."
-    };
-  }
-
-  let expiringSoon = false;
-  let hoursLeft = null;
-  if (typeof result.expires === 'number') {
-    const msLeft = result.expires - Date.now();
-    hoursLeft = Math.max(0, Math.round(msLeft / 3600000));
-    if (hoursLeft <= 48) {
-      expiringSoon = true;
-      if (!preExpiryNoticeEmitted) {
-        preExpiryNoticeEmitted = true;
-        if (isEval) {
-          mcpLog(`${colors.yellowBold}[ZTDS EVAL] Your evaluation license expires in ~${hoursLeft} hours!${colors.reset}\n${colors.cyan}Upgrade to Commercial TEAMS ($99/mo flat) or SDK ($299/mo) for 30 vertical profiles: https://privacyscrubber.com/pricing/?tier=sdk&utm_source=ztds_eval&utm_medium=pilot_expiring_48h${colors.reset}\n`);
-        } else {
-          mcpLog(`${colors.yellowBold}[PrivacyScrubber] Your 7-Day B2B Pilot Key expires in ~${hoursLeft} hours!${colors.reset}\n${colors.cyan}Prevent pipeline interruption - activate TEAMS ($99/mo flat) or SDK ($299/mo): https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=pilot_expiring_48h${colors.reset}\n${colors.cyan}Need CISO budget approval? Run: npx @privacyscrubber/mcp-server memo${colors.reset}\n`);
-        }
-      }
-    }
-  }
-
-  let normalizedAllowedProfiles = null;
-  let allowedProfilesSet = null;
-  const rawAllowed = Array.isArray(result.allowedProfiles) ? result.allowedProfiles : null;
-  const hasWildcard = rawAllowed && rawAllowed.some((p) => String(p).trim() === '*');
-  if (rawAllowed && rawAllowed.length > 0 && !hasWildcard) {
-    normalizedAllowedProfiles = Array.from(
-      new Set(rawAllowed.map((p) => canonicalProfileSlug(p)).filter(Boolean))
+function checkLicenseStatus(options = {}) {
+  const status = evaluateLicenseStatus({
+    lm: ensureLicenseManager(),
+    canonicalProfileSlug,
+    options,
+    env: process.env
+  });
+  if (status.expired && !expiredNoticeEmitted) {
+    expiredNoticeEmitted = true;
+    const srcLabel = status.source === 'file' ? status.sourceDetail : (status.sourceDetail || 'PRIVACYSCRUBBER_KEY');
+    mcpLog(
+      `[PrivacyScrubber] Warning: ${srcLabel} has expired (${status.error}). Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day).\n` +
+      `${formatMcpUpsell({ tier: 'teams', medium: 'expired_key' })}\n`
     );
-    if (normalizedAllowedProfiles.length > 0) {
-      allowedProfilesSet = new Set(normalizedAllowedProfiles);
-    }
-  } else if (isEval || result.specializedProfiles === false) {
-    normalizedAllowedProfiles = ['general'];
-    allowedProfilesSet = new Set(['general']);
+  } else if (!status.isPro && !status.isEval && status.rawKey && process.env.DEBUG_PRIVACYSCRUBBER) {
+    mcpLog(`[License] Key validation notice: ${status.error}\n`);
+  } else if ((status.isPro || status.isEval) && status.expiringSoon && !preExpiryNoticeEmitted) {
+    preExpiryNoticeEmitted = true;
+    const label = status.isEval ? 'Evaluation license' : 'License key';
+    mcpLog(
+      `[PrivacyScrubber] ${label} expires in ~${status.hoursLeft} hours.\n` +
+      `${formatMcpUpsell({ tier: 'teams', medium: status.isEval ? 'eval_expiring' : 'license_expiring' })}\n`
+    );
   }
-
-  return {
-    isPro: isProTier,
-    isEval,
-    key: isProTier ? key : '',
-    type: rawTier,
-    rawTier: result.rawTier || rawTier,
-    format: result.format || 'PS',
-    licenseId: result.licenseId || null,
-    customerName: result.customerName || null,
-    maxNodes: result.maxNodes || null,
-    allowedProfiles: normalizedAllowedProfiles,
-    allowedProfilesSet,
-    specializedProfiles: isProTier && result.specializedProfiles !== false && (!allowedProfilesSet || allowedProfilesSet.size > 1 || !allowedProfilesSet.has('general')),
-    error: null,
-    expires: result.expires || null,
-    expiringSoon,
-    hoursLeft
-  };
+  return status;
 }
 
 function resolveProfileWithEntitlement(args, license, defaultProfile = 'General') {
@@ -1396,6 +1376,17 @@ function resolveProfileWithEntitlement(args, license, defaultProfile = 'General'
   const requestedProfile = resolveRequestedProfile(args, defaultProfile);
   const normRequested = canonicalProfileSlug(requestedProfile);
 
+  if (hasExplicitArg && !isKnownProfileSlug(normRequested)) {
+    const shown = prof && prof.toLowerCase() !== 'auto' ? prof : sec;
+    return {
+      allowed: false,
+      code: 'UNKNOWN_PROFILE',
+      profile: shown,
+      normalizedProfile: normRequested,
+      error: buildUnknownProfileError(shown)
+    };
+  }
+
   if (license && license.allowedProfilesSet) {
     if (!license.allowedProfilesSet.has(normRequested)) {
       if (hasExplicitArg) {
@@ -1405,7 +1396,7 @@ function resolveProfileWithEntitlement(args, license, defaultProfile = 'General'
           code: 'PROFILE_NOT_LICENSED',
           profile: requestedProfile,
           normalizedProfile: normRequested,
-          error: `Error: PROFILE_NOT_LICENSED - Profile '${requestedProfile}' is not permitted under your active license (${license.type || 'SCOPED'}; allowed: ${permittedList}). Upgrade at https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=profile_scope`
+          error: `Error: PROFILE_NOT_LICENSED - Profile '${requestedProfile}' is not permitted under your active license (${license.type || 'SCOPED'}; allowed: ${permittedList}).\n${formatMcpUpsell({ tier: 'teams', medium: 'profile_scope', profile: normRequested })}`
         };
       }
       const normDefault = canonicalProfileSlug(defaultProfile);
@@ -1437,231 +1428,9 @@ function resolveProfileWithEntitlement(args, license, defaultProfile = 'General'
 // ── Zero-Trust Air-Gapped Operation ──────────────────────────────────────────
 // 100% local stdio execution in memory. Zero external network calls, zero telemetry.
 
-// -- Free & Eval Tier Usage Tracking (Hardened Persistent Quota) ----------------
-const FREE_TIER_DAILY_LIMIT = 100;
-const EVAL_TIER_DAILY_LIMIT = 250;
-const STAR_PROMPT_THRESHOLD = 5;
-const USAGE_FILE_MAX_BYTES = 4096;
-const USAGE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-let usageTmpCounter = 0;
-
-function getUsageFilePath() {
-  const envHome = (process.env.HOME && process.env.HOME.trim()) ||
-    (process.env.USERPROFILE && process.env.USERPROFILE.trim()) ||
-    '';
-  const homeDir = envHome || (typeof os.homedir === 'function' ? (os.homedir() || '').trim() : '');
-  if (!homeDir) return '';
-  return path.resolve(homeDir, '.privacyscrubber-usage.json');
-}
-
-function readUsageNoFollow(filePath) {
-  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  const fd = fs.openSync(filePath, fs.constants.O_RDONLY | noFollowFlag);
-  try {
-    const fstat = fs.fstatSync(fd);
-    if (!fstat.isFile() || fstat.size > USAGE_FILE_MAX_BYTES) {
-      throw new Error('Usage state file must be a regular file <= 4096 bytes.');
-    }
-    const buf = Buffer.alloc(fstat.size);
-    let offset = 0;
-    while (offset < fstat.size) {
-      const readBytes = fs.readSync(fd, buf, offset, fstat.size - offset, null);
-      if (readBytes <= 0) break;
-      offset += readBytes;
-    }
-    return buf.subarray(0, offset).toString('utf8');
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-function readUsageStateFromDisk(filePath, today, { checkWritable = false } = {}) {
-  if (!filePath) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Unable to resolve home directory for usage quota tracking.' };
-  }
-  let st;
-  try {
-    st = fs.lstatSync(filePath);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') {
-      return { ok: true, exists: false, date: today, count: 0, evalCount: 0 };
-    }
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: `Cannot inspect usage state file: ${err ? err.message : 'unknown error'}` };
-  }
-  if (st.isSymbolicLink() || !st.isFile()) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state file must be a regular non-symlink file.' };
-  }
-  if (st.size > USAGE_FILE_MAX_BYTES) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state file exceeds maximum allowed size.' };
-  }
-  if (checkWritable) {
-    try {
-      fs.accessSync(filePath, fs.constants.R_OK | fs.constants.W_OK);
-    } catch (_) {
-      return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state file is not writable.' };
-    }
-  }
-  let raw;
-  try {
-    raw = readUsageNoFollow(filePath);
-  } catch (err) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: `Usage state read error: ${err ? err.message : 'unreadable'}` };
-  }
-  let data;
-  try {
-    data = JSON.parse(raw);
-  } catch (_) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state file contains invalid JSON.' };
-  }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state schema invalid.' };
-  }
-  if (typeof data.date !== 'string' || !USAGE_DATE_RE.test(data.date)) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state date field invalid.' };
-  }
-  if (data.date !== today) {
-    if (data.date > today) {
-      return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state file has future date.' };
-    }
-    return { ok: true, exists: true, date: today, count: 0, evalCount: 0 };
-  }
-  const hasCount = Object.prototype.hasOwnProperty.call(data, 'count');
-  const hasEvalCount = Object.prototype.hasOwnProperty.call(data, 'evalCount');
-  if (!hasCount && !hasEvalCount) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state missing counter fields.' };
-  }
-  const countVal = hasCount ? data.count : 0;
-  const evalVal = hasEvalCount ? data.evalCount : 0;
-  if (!Number.isInteger(countVal) || countVal < 0 || !Number.isSafeInteger(countVal)) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage count field invalid.' };
-  }
-  if (!Number.isInteger(evalVal) || evalVal < 0 || !Number.isSafeInteger(evalVal)) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage evalCount field invalid.' };
-  }
-  return { ok: true, exists: true, date: today, count: countVal, evalCount: evalVal };
-}
-
-function getDailyUsage() {
-  const today = new Date().toISOString().split('T')[0];
-  const file = getUsageFilePath();
-  const state = readUsageStateFromDisk(file, today, { checkWritable: false });
-  return state.ok ? state.count : 0;
-}
-
-function sleepSyncMs(ms) {
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  } catch (_) {}
-}
-
-function withUsageFileLock(filePath, fn) {
-  const lockPath = `${filePath}.lock`;
-  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  const deadline = Date.now() + 5500;
-  let lockFd = -1;
-  while (lockFd === -1) {
-    try {
-      lockFd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | noFollowFlag, 0o600);
-      try {
-        fs.writeSync(lockFd, String(process.pid));
-      } catch (_) {}
-      break;
-    } catch (err) {
-      if (!err || err.code !== 'EEXIST') {
-        throw err;
-      }
-      try {
-        const lst = fs.lstatSync(lockPath);
-        if (lst.isSymbolicLink()) {
-          throw new Error('Usage lockfile cannot be a symlink.');
-        }
-        if ((Date.now() - lst.mtimeMs) > 5000) {
-          fs.unlinkSync(lockPath);
-          continue;
-        }
-      } catch (statErr) {
-        if (statErr && statErr.code === 'ENOENT') continue;
-        throw statErr;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error('Timed out waiting for usage file lock.');
-      }
-      sleepSyncMs(5);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    try { fs.closeSync(lockFd); } catch (_) {}
-    try { fs.unlinkSync(lockPath); } catch (_) {}
-  }
-}
-
-function writeUsageAtomicSync(filePath, payloadObj) {
-  const dir = path.dirname(filePath);
-  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  usageTmpCounter = (usageTmpCounter + 1) % 1000000;
-  const tmpPath = path.join(dir, `.privacyscrubber-usage.tmp.${process.pid}.${usageTmpCounter}`);
-  const body = JSON.stringify(payloadObj);
-  const fd = fs.openSync(tmpPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollowFlag, 0o600);
-  let closed = false;
-  try {
-    const buf = Buffer.from(body, 'utf8');
-    let offset = 0;
-    while (offset < buf.length) {
-      offset += fs.writeSync(fd, buf, offset, buf.length - offset);
-    }
-    try { fs.fsyncSync(fd); } catch (_) {}
-    fs.closeSync(fd);
-    closed = true;
-    fs.renameSync(tmpPath, filePath);
-  } catch (err) {
-    if (!closed) {
-      try { fs.closeSync(fd); } catch (_) {}
-    }
-    try { fs.unlinkSync(tmpPath); } catch (_) {}
-    throw err;
-  }
-}
-
-function incrementDailyUsage(kind = 'free') {
-  const today = new Date().toISOString().split('T')[0];
-  const file = getUsageFilePath();
-  if (!file) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Home directory unavailable for usage tracking.' };
-  }
-  const parentDir = path.dirname(file);
-  try {
-    if (!fs.existsSync(parentDir)) {
-      fs.mkdirSync(parentDir, { recursive: true, mode: 0o700 });
-    }
-  } catch (err) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: `Cannot prepare usage directory: ${err ? err.message : 'unwritable'}` };
-  }
-  try {
-    return withUsageFileLock(file, () => {
-      const state = readUsageStateFromDisk(file, today, { checkWritable: true });
-      if (!state.ok) {
-        return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: state.reason };
-      }
-      if (kind === 'eval') {
-        if (state.evalCount >= EVAL_TIER_DAILY_LIMIT) {
-          return { ok: true, count: state.count, evalCount: state.evalCount, alreadyAtLimit: true };
-        }
-        const nextEvalCount = state.evalCount + 1;
-        writeUsageAtomicSync(file, { date: today, count: state.count, evalCount: nextEvalCount });
-        return { ok: true, count: state.count, evalCount: nextEvalCount };
-      }
-      if (state.count >= FREE_TIER_DAILY_LIMIT) {
-        return { ok: true, count: state.count, evalCount: state.evalCount, alreadyAtLimit: true };
-      }
-      const nextCount = state.count + 1;
-      writeUsageAtomicSync(file, { date: today, count: nextCount, evalCount: state.evalCount });
-      return { ok: true, count: nextCount, evalCount: state.evalCount };
-    });
-  } catch (err) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: `Usage quota enforcement error: ${err ? err.message : 'write failed'}` };
-  }
+// Feedback / uninstall survey links carry only the version and today's call count (no PII, no key).
+export function buildFeedbackUrl({ mode = null, reason = null, count = null, version = MCP_VERSION } = {}) {
+  return sharedBuildFeedbackUrl({ mode, reason, count, version });
 }
 
 function checkFreeTierLimit(isPro, isEval = false) {
@@ -1669,7 +1438,7 @@ function checkFreeTierLimit(isPro, isEval = false) {
     return { blocked: false, count: 0 };
   }
 
-  const update = incrementDailyUsage(isEval ? 'eval' : 'free');
+  const update = incrementDailyUsage(isEval ? 'eval' : 'free', process.env);
   if (!update.ok) {
     mcpLog(`${colors.redBold}[PrivacyScrubber] Usage quota check blocked (${update.reason || 'persistence error'}). Request BLOCKED.${colors.reset}\n`);
     return { blocked: true, count: update.count, tampered: true, reason: update.reason };
@@ -1677,31 +1446,37 @@ function checkFreeTierLimit(isPro, isEval = false) {
 
   if (isEval) {
     if (update.alreadyAtLimit || update.evalCount > EVAL_TIER_DAILY_LIMIT) {
-      mcpLog(`${colors.redBold}[PrivacyScrubber] Evaluation license daily limit exhausted (${EVAL_TIER_DAILY_LIMIT} requests). Request BLOCKED.${colors.reset}\n`);
+      mcpLog(`${colors.redBold}[PrivacyScrubber] Evaluation license daily limit exhausted (Today: ${EVAL_TIER_DAILY_LIMIT}/${EVAL_TIER_DAILY_LIMIT}). Request BLOCKED.${colors.reset}\n${formatMcpUpsell({ tier: 'teams', medium: 'eval_limit' })}\n`);
       return { blocked: true, count: update.evalCount, evalLimitExhausted: true };
     }
     return { blocked: false, count: update.evalCount };
   }
 
   const count = update.count;
-  // Feedback / Growth loop triggers
-  if (count === 2) {
-    mcpLog(`${colors.cyan}[PrivacyScrubber] Need programmatic in-code redaction in your Node/TS backend or RAG pipeline? Try @privacyscrubber/sdk: npm install @privacyscrubber/sdk${colors.reset}\n`);
-  }
-  if (count === 3) {
-    mcpLog(`${colors.cyan}[PrivacyScrubber] Feedback & missing patterns: https://privacyscrubber.com/uninstall/?mode=feedback&src=mcp${colors.reset}\n`);
-  }
-  if (count === STAR_PROMPT_THRESHOLD) {
-    mcpLog(`${colors.yellowBold}[PrivacyScrubber] Running locally in device memory (0 bytes egress). Repository: https://github.com/moxno/privacyscrubber-mcp${colors.reset}\n`);
-  }
-
   if (update.alreadyAtLimit || count > FREE_TIER_DAILY_LIMIT) {
-    mcpLog(`${colors.redBold}[PrivacyScrubber] Free tier daily limit exhausted (${FREE_TIER_DAILY_LIMIT} requests). Request BLOCKED.${colors.reset}\n${colors.cyan}7-Day Free B2B Trial (TEAMS/SDK): https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp&utm_medium=daily_limit&utm_campaign=b2b_trial${colors.reset}\n${colors.cyan}TEAMS ($99/mo flat) / PRO ($15/mo or $110 Lifetime): https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp&utm_medium=daily_limit&utm_campaign=pro_upgrade${colors.reset}\n`);
+    mcpLog(`[PrivacyScrubber] Free tier daily limit reached (Today: ${FREE_TIER_DAILY_LIMIT}/${FREE_TIER_DAILY_LIMIT}). Masking calls are blocked until tomorrow (UTC).\n${formatMcpUpsell({ tier: 'teams', medium: 'daily_limit' })}\n`);
     return { blocked: true, count };
   }
 
   return { blocked: false, count };
 }
+
+function chargePassThroughIfDetected(license, detectedCount) {
+  const n = Number(detectedCount) || 0;
+  if (n <= 0) {
+    return { blocked: false, exempt: true, count: 0 };
+  }
+  return checkFreeTierLimit(license && license.isPro, license && license.isEval);
+}
+
+function prependBlockedNote(resp, note) {
+  if (resp && Array.isArray(resp.content) && resp.content[0] && typeof resp.content[0].text === 'string') {
+    resp.content[0].text = `${note}\n${resp.content[0].text}`;
+  }
+  return resp;
+}
+
+export const cutAtWhitespaceBoundary = sharedCutAtWhitespaceBoundary;
 
 function buildDailyLimitBlockedResponse(limitStatus = null) {
   if (limitStatus && limitStatus.tampered) {
@@ -1718,40 +1493,23 @@ function buildDailyLimitBlockedResponse(limitStatus = null) {
       isError: true,
       content: [{
         type: "text",
-        text: `Error: Evaluation license daily limit exhausted (${EVAL_TIER_DAILY_LIMIT} requests). Activate a commercial license at https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=eval_limit`
-      }]
-    };
-  }
-  const lic = checkLicenseStatus();
-  if (lic.expired) {
-    return {
-      isError: true,
-      content: [{
-        type: "text",
         text: [
-          `Daily Free limit reached (${FREE_TIER_DAILY_LIMIT} requests) and your 7-Day B2B Trial Key expired (${lic.error}).`,
-          ``,
-          `[1] Unlock unlimited access with TEAMS ($99/mo flat, unlimited seats) or Developer SDK ($299/mo flat):`,
-          `    https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=pilot_expired&utm_campaign=pilot_conversion`,
-          `[2] Solo PRO ($15/mo or $110 Lifetime):`,
-          `    https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp&utm_medium=pilot_expired&utm_campaign=pro_upgrade`
+          `Error: Evaluation license daily limit exhausted (Today: ${EVAL_TIER_DAILY_LIMIT}/${EVAL_TIER_DAILY_LIMIT} — ${EVAL_TIER_DAILY_LIMIT} requests). Resets at 00:00 UTC.`,
+          formatMcpUpsell({ tier: 'teams', medium: 'eval_limit' })
         ].join('\n')
       }]
     };
   }
+  const lic = checkLicenseStatus();
+  const expiredNote = lic.expired ? ` Your license key has expired (${lic.error}).` : '';
   return {
     isError: true,
     content: [{
       type: "text",
       text: [
-        `Daily Free limit reached (${FREE_TIER_DAILY_LIMIT} requests today). Set PRIVACYSCRUBBER_KEY for unlimited requests.`,
-        ``,
-        `[1] Start Instant 7-Day Free B2B Trial (no credit card required):`,
-        `    https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp&utm_medium=daily_limit&utm_campaign=b2b_trial`,
-        `[2] TEAMS ($99/mo flat, unlimited seats) & Developer SDK ($299/mo, backend/RAG):`,
-        `    https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=daily_limit&utm_campaign=teams_upgrade`,
-        `[3] Solo PRO ($15/mo or $110 Lifetime):`,
-        `    https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp&utm_medium=daily_limit&utm_campaign=pro_upgrade`
+        `Daily Free limit reached (Today: ${FREE_TIER_DAILY_LIMIT}/${FREE_TIER_DAILY_LIMIT}). The counter resets at 00:00 UTC.${expiredNote}`,
+        `Calls that find nothing to mask (guard_read_file, guard_exec, guard_git_diff, audit_context) and restore_text are not counted and keep working.`,
+        formatMcpUpsell({ tier: 'teams', medium: 'daily_limit' })
       ].join('\n')
     }]
   };
@@ -1932,52 +1690,13 @@ function buildCisoAuditTelemetry(currentTokenMap = {}, extraStats = {}) {
     };
 }
 
-// ── PSR-2 Receipt Integrity (real SHA-256; parity with src/modules/receipt-integrity.js) ──
+// ── PSR-2 Receipt Integrity (real SHA-256; delegated to mcp-shared.cjs) ──
 const PSR2_VERSION = 'PSR-2';
-const PSR2_STATEMENTS = {
-  measured: [
-    'Token Manifest SHA-256: digest of the sorted token labels held in this session (original values are never hashed or exported).',
-    'Entity counts per type.',
-    'Receipt SHA-256: digest of the canonical field string, so edits to this receipt are detectable.'
-  ],
-  byDesign: [
-    'The sanitization engine runs locally in process memory and does not transmit prompt content. This is an architectural property and is not measured by this receipt.',
-    'Token-to-original mappings are held in volatile memory for the session. This receipt does not record their contents.'
-  ],
-  limits: [
-    'This receipt is not a digital signature and does not prove who generated it or when.',
-    'No final output digest is recorded by this export (Output SHA-256: not recorded).',
-    'Detection is pattern-based. Free-text narrative can contain indirect identifiers that remain after sanitization; review output before sharing.',
-    'Regulatory references are informational technical-safeguard mappings, not a legal determination of compliance.'
-  ]
-};
-function psr2Sha256(input) {
-  return crypto.createHash('sha256').update(String(input == null ? '' : input), 'utf8').digest('hex');
-}
 function buildPsr2Receipt(tokenMap, timestamp = new Date().toISOString()) {
-  const labels = (tokenMap && typeof tokenMap === 'object' ? Object.keys(tokenMap) : []).slice().sort();
-  const counts = {};
-  for (const t of labels) {
-    const m = String(t).trim().match(/^(?:\[|<|\{\{|__)([A-Z0-9_]+)_\d+(?:\]|>|\}\}|__)$/);
-    const type = m ? m[1] : 'CUSTOM';
-    counts[type] = (counts[type] || 0) + 1;
-  }
-  const entityCounts = Object.keys(counts).sort().map(k => `${k}=${counts[k]}`).join(',') || 'none';
-  const manifestSha256 = psr2Sha256(labels.join('\n'));
-  const canonical = [PSR2_VERSION, timestamp, 'none', manifestSha256, entityCounts, 'na'].join('|');
-  return { version: PSR2_VERSION, timestamp, outputSha256: null, manifestSha256, entityCounts, tokensTotal: labels.length, tokensPresentInOutput: null, canonical, receiptSha256: psr2Sha256(canonical) };
+  return mcpShared.buildPsr2Receipt(tokenMap, timestamp);
 }
 function psr2Lines(r) {
-  return [
-    `Receipt Version: ${r.version}`,
-    `Timestamp (UTC): ${r.timestamp}`,
-    `Output SHA-256: not recorded`,
-    `Token Manifest SHA-256: ${r.manifestSha256}`,
-    `Entity Counts: ${r.entityCounts}`,
-    `Tokens In Final Output: not recorded`,
-    `Canonical: ${r.canonical}`,
-    `Receipt SHA-256: ${r.receiptSha256}`
-  ];
+  return mcpShared.psr2Lines(r);
 }
 function formatPsr2Report({ format, receipt, telemetry, company_name, department, utmSource, utmMedium }) {
   const entitySummary = Object.entries(telemetry.entities).map(([t, count]) => `[${t}]: ${count}`).join(', ') || 'None (Clean)';
@@ -2056,38 +1775,48 @@ function collectPresentTokens(scrubbedText, newTokens = {}, sessionMap = {}) {
   return present;
 }
 
+function describeTruncation(wasTruncated, charLimit) {
+  if (!wasTruncated) return '';
+  const tierLabel = (typeof wasTruncated === 'object' && wasTruncated.tierLabel) ? wasTruncated.tierLabel : 'Free tier';
+  if (typeof wasTruncated === 'object' && Number.isFinite(wasTruncated.processedChars)) {
+    const lim = Number.isFinite(wasTruncated.charLimit) ? wasTruncated.charLimit : charLimit;
+    return `${tierLabel}: processed the first ${wasTruncated.processedChars.toLocaleString()} of ${wasTruncated.totalChars.toLocaleString()} chars (limit ${lim.toLocaleString()} per call, cut at a word boundary; the rest was not returned)`;
+  }
+  return `${tierLabel}: input truncated to ${Number(charLimit).toLocaleString()} chars per call (the rest was not returned)`;
+}
+
 function formatAuditReceipt(telemetry, compact = false, wasTruncated = false, charLimit = 15000, verboseReceipt = false) {
   const isVerbose = verboseReceipt === true;
   const isCompact = !isVerbose && (compact === true || process.env.PRIVACYSCRUBBER_COMPACT_RECEIPT === '1' || process.env.PRIVACYSCRUBBER_COMPACT_RECEIPT === 'true');
   const entitiesList = Object.entries(telemetry.entities || {})
     .map(([type, count]) => `${count} ${type}`)
     .join(', ');
+  const truncText = describeTruncation(wasTruncated, charLimit);
+  const truncUpsell = truncText
+    ? `\n${formatMcpUpsell({ tier: 'teams', medium: 'truncation', profile: (typeof wasTruncated === 'object' && wasTruncated.profile) ? wasTruncated.profile : null })}`
+    : '';
 
   if (isCompact) {
     if (telemetry.totalCount === 0) {
-      return wasTruncated
-        ? `\n\n> [ZTDS: CLEAN (ZERO PII DETECTED) | TRUNCATED (${charLimit.toLocaleString()} chars) | Upgrade: https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp&utm_medium=truncation_compact&utm_campaign=pro_upgrade]\n`
+      return truncText
+        ? `\n\n> [ZTDS: CLEAN (ZERO PII DETECTED) | ${truncText}]${truncUpsell}\n`
         : "\n\n> [ZTDS: CLEAN (ZERO PII DETECTED)]\n";
     }
-    const truncNotice = wasTruncated ? ` | TRUNCATED (${charLimit.toLocaleString()} chars) | Upgrade: https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp&utm_medium=truncation_compact&utm_campaign=pro_upgrade` : '';
-    return `\n\n> [ZTDS: ${telemetry.totalCount} masked (${entitiesList}) | Risk: ${telemetry.riskLevel} | Compliance: ${telemetry.frameworksList.join(', ')}${truncNotice}]\n`;
+    const truncNotice = truncText ? ` | ${truncText}` : '';
+    return `\n\n> [ZTDS: ${telemetry.totalCount} masked (${entitiesList}) | Risk: ${telemetry.riskLevel} | Compliance: ${telemetry.frameworksList.join(', ')}${truncNotice}]${truncUpsell}\n`;
   }
 
   if (isVerbose) {
-    const truncationLine = wasTruncated
-      ? `> * **Notice:** Input truncated to ${charLimit.toLocaleString()} chars on the Free tier. Unlock unlimited text with PRO ($15/mo or $110 Lifetime), TEAMS ($99/mo flat) or Developer SDK ($299/mo): [privacyscrubber.com/pricing](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=truncation&utm_campaign=teams_upgrade)\n`
-      : '';
+    const truncationLine = truncText ? `> * **Notice:** ${truncText}.\n` : '';
     if (telemetry.totalCount === 0) {
-      return `\n\n> **PrivacyScrubber Audit Receipt**: CLEAN (ZERO PII DETECTED)\n${truncationLine}`;
+      return `\n\n> **PrivacyScrubber Audit Receipt**: CLEAN (ZERO PII DETECTED)\n${truncationLine}${truncUpsell}`;
     }
-    return `\n\n> **PrivacyScrubber Audit Receipt**\n> * **Risk Level:** ${telemetry.riskLevel}\n> * **Framework References (informational):** ${telemetry.frameworksList.join(', ')}\n> * **Tokens Masked:** ${telemetry.totalCount} (${entitiesList})\n> * **Sent Externally:** 0 bytes (100% on your device)\n${truncationLine}`;
+    return `\n\n> **PrivacyScrubber Audit Receipt**\n> * **Risk Level:** ${telemetry.riskLevel}\n> * **Framework References (informational):** ${telemetry.frameworksList.join(', ')}\n> * **Tokens Masked:** ${telemetry.totalCount} (${entitiesList})\n> * **Sent Externally:** 0 bytes (100% on your device)\n${truncationLine}${truncUpsell}`;
   }
 
   const breakdownPart = entitiesList ? ` (${entitiesList})` : '';
-  const truncPart = wasTruncated
-    ? ` | Input truncated to ${charLimit.toLocaleString()} chars (Free tier) — unlock unlimited: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=truncation&utm_campaign=teams_upgrade`
-    : '';
-  return `\n\n> [PrivacyScrubber Audit Receipt | ZTDS: ${telemetry.riskLevel} | ${telemetry.totalCount} masked${breakdownPart} | 0 bytes egress${truncPart}]`;
+  const truncPart = truncText ? ` | ${truncText}` : '';
+  return `\n\n> [PrivacyScrubber Audit Receipt | ZTDS: ${telemetry.riskLevel} | ${telemetry.totalCount} masked${breakdownPart} | 0 bytes egress${truncPart}]${truncUpsell}`;
 }
 
 function formatCefEvent(eventData = {}) {
@@ -2221,220 +1950,118 @@ export function generateProcurementMemo(options = {}) {
     estimatedVolume = '50M - 500M characters/month'
   } = options;
 
-  const normalizedTier = (targetTier || 'teams').toLowerCase();
+  const normalizedTier = String(targetTier || 'teams').toLowerCase();
   const dateStr = new Date().toISOString().split('T')[0];
 
-  if (normalizedTier === 'sdk') {
-    if (format === 'text') {
-      return `MEMORANDUM: ADOPTION OF PRIVACYSCRUBBER DEVELOPER SDK (ZTDS STANDARD)
-
-TO: Chief Information Security Officer (CISO), Data Protection Officer (DPO), VP Engineering
-FROM: ${developer}
-DATE: ${dateStr}
-SUBJECT: Approval Request: Zero-Trust Data Sanitization (@privacyscrubber/sdk)
-TARGET SYSTEM: ${appName}
-ESTIMATED VOLUME: ${estimatedVolume}
-
-1. EXECUTIVE SUMMARY
-We propose standardizing on the PrivacyScrubber Developer SDK (@privacyscrubber/sdk) for in-memory Zero-Trust Data Sanitization across our AI ingestion pipelines. The SDK intercepts and redacts PII, regulatory identifiers, and cloud secrets in local process memory before any prompt leaves our infrastructure.
-
-2. ZERO-TRUST ARCHITECTURAL INVARIANTS
-* Zero Network & Cloud Leakage (ZTDS™): 100% local in-memory processing. Zero external API calls, zero telemetry egress, no cloud DLP sub-processor added.
-* Temporary Local Mapping: All masking maps remain in temporary process memory and are discarded after request completion.
-* Sub-Millisecond Latency: Executes in <0.1ms per prompt in local memory, minimizing latency overhead.
-
-3. COMPLIANCE & REGULATORY COVERAGE
-Pre-configured for 30 specialized industry profiles and compliance frameworks:
-* GDPR (Art. 4, 9, 32) & CCPA/CPRA: Ephemeral tokenization.
-* HIPAA (§164.514 Safe Harbor): MRNs, medical record codes, patient identifiers.
-* SOC 2 Type II & ISO 27001 (A.8.11): Zero persistent unencrypted PII.
-* PCI DSS v4.0: PAN, CVV, IBAN, bank ledger sanitization.
-* NIST SP 800-53: Cloud API keys, JWT tokens, AWS/Stripe secret leak protection.
-* EU AI Act (Art. 50): Data minimization and 0-byte external network transmission.
-
-4. TOTAL COST OF OWNERSHIP (TCO) COMPARISON
-* Cloud DLP Proxies (AWS Macie, GCP DLP, Nightfall):
-  - Cost: $1,500 - $4,000 / month (usage-based billing).
-  - Latency: +200ms - 400ms added network roundtrip per AI prompt.
-  - Sub-processor Risk: Requires vendor DPA, external network egress.
-* PrivacyScrubber Developer SDK:
-  - Cost: $299 / month flat (or $2,990 / year) for unlimited nodes, microservices, and prompts.
-  - Latency: <0.1ms (in-process memory).
-  - Sub-processor Risk: No cloud DLP sub-processor added (pure local in-memory software library).
-
-5. ACTION REQUESTED
-Approve commercial license upgrade for ${developer} (${teamSize} engineers, unlimited backend nodes):
-* License Tier: Developer SDK ($299/month flat or $2,990/year)
-* Direct Procurement & License Activation: https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=sdk_procurement
-* Enterprise / Invoicing Contact: enterprise@privacyscrubber.com
-`;
+  const MEMO_SPECS = {
+    sdk: {
+      titleUpper: 'ADOPTION OF PRIVACYSCRUBBER DEVELOPER SDK (ZTDS STANDARD)',
+      titleMd: 'Adoption of PrivacyScrubber Developer SDK (ZTDS Standard)',
+      subjectText: 'Approval Request: Zero-Trust Data Sanitization (@privacyscrubber/sdk)',
+      subjectMd: 'Architectural Approval & License Procurement for Zero-Trust AI Sanitization',
+      summaryText: 'We propose standardizing on the PrivacyScrubber Developer SDK (@privacyscrubber/sdk) for in-memory Zero-Trust Data Sanitization across our AI ingestion pipelines. The SDK intercepts and redacts PII, regulatory identifiers, and cloud secrets in local process memory before any prompt leaves our infrastructure.',
+      summaryMd: 'We recommend adopting the **PrivacyScrubber Developer SDK** (`@privacyscrubber/sdk`) to enforce **Zero-Trust Data Sanitization (ZTDS)** across all internal AI pipelines, LangChain agents, microservices, and developer toolchains.\n\nThe SDK redacts PII, regulatory identifiers, and developer secrets **in-process before external API egress to OpenAI, Anthropic, or external LLM providers**, and deterministically restores original values upon response return.',
+      legacyLabel: 'Traditional Cloud DLP (AWS/GCP/Nightfall)',
+      legacyPrice: '$1,500 - $4,000 / month (metered per GB/token)',
+      productCol: 'PrivacyScrubber Developer SDK',
+      priceSummary: '$299 / month flat (or $2,990 / year) for unlimited nodes, microservices, and prompts',
+      priceShort: '$299 / month flat (unlimited nodes & tokens)',
+      deployCmd: '`npm install @privacyscrubber/sdk` in 3 minutes',
+      actionText: [
+        `Approve commercial license upgrade for ${developer} (${teamSize} engineers, unlimited backend nodes):`,
+        `* License Tier: Developer SDK ($299/month flat or $2,990/year)`,
+        `* Direct Procurement & License Activation: https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=sdk_procurement`,
+        `* Enterprise / Invoicing Contact: enterprise@privacyscrubber.com`
+      ].join('\n'),
+      actionMd: [
+        `We request approval to acquire a **Developer SDK License** ($299/month flat or $2,990/year) to unlock unlimited throughput across all microservices and CI/CD pipelines.`,
+        ``,
+        `* **Direct Procurement Portal:** [https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=sdk_procurement](https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=sdk_procurement)`,
+        `* **Procurement / Invoicing Contact:** \`enterprise@privacyscrubber.com\``
+      ].join('\n')
+    },
+    both: {
+      titleUpper: 'ENTERPRISE ADOPTION OF PRIVACYSCRUBBER (TEAMS + DEVELOPER SDK)',
+      titleMd: 'Enterprise Adoption of PrivacyScrubber (TEAMS + Developer SDK)',
+      subjectText: 'Approval Request: Comprehensive Zero-Trust Data Sanitization (TEAMS + SDK)',
+      subjectMd: 'Comprehensive Approval: Zero-Trust AI Sanitization (IDE Agents + Backend Pipelines)',
+      summaryText: 'We propose standardizing on PrivacyScrubber across our entire AI stack:\n1. PrivacyScrubber TEAMS ($99/mo flat): Secures developer AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed).\n2. PrivacyScrubber Developer SDK ($299/mo flat): In-memory sanitization for backend microservices, ETL, and RAG pipelines.\nCombined cost is $398/mo flat, replacing $4,000-$8,000/mo in legacy metered cloud DLP proxies with <0.1ms local latency (no cloud proxy hop).',
+      summaryMd: 'We recommend standardizing on **PrivacyScrubber** across our full technology stack to enforce **Zero-Trust Data Sanitization (ZTDS)**:\n1. **PrivacyScrubber TEAMS ($99/month flat):** Secures all developer AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed) with unlimited seats.\n2. **PrivacyScrubber Developer SDK ($299/month flat):** In-memory PII/secret scrubbing for backend microservices, ETL pipelines, and RAG vector databases.\n\nCombined TCO is **$398/month flat**, replacing **$4,000-$8,000/month** in legacy metered cloud DLP tools while reducing latency to <0.1ms.',
+      legacyLabel: 'Enterprise Cloud DLP (Nightfall, AWS Macie, GCP DLP)',
+      legacyPrice: '$4,000 - $8,000 / month (per-seat + usage metered)',
+      productCol: 'PrivacyScrubber Enterprise Bundle (TEAMS + SDK)',
+      priceSummary: '$398 / month flat (unlimited engineers + unlimited backend nodes)',
+      priceShort: '$398 / month flat (unlimited seats & nodes)',
+      deployCmd: '`npx -y @privacyscrubber/mcp-server install` + `npm install @privacyscrubber/sdk`',
+      actionText: [
+        `Approve enterprise commercial license activation ($398/month flat):`,
+        `* TEAMS Portal ($99/mo): https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement`,
+        `* SDK Portal ($299/mo): https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement`,
+        `* Instant CLI Activation: npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>`,
+        `* Enterprise Contact: enterprise@privacyscrubber.com`
+      ].join('\n'),
+      actionMd: [
+        `We request approval to activate the enterprise bundle:`,
+        `* **TEAMS License ($99/mo flat):** [https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement)`,
+        `* **Developer SDK License ($299/mo flat):** [https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement](https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement)`,
+        `* **Instant Activation (no IDE restart):** \`npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>\``,
+        `* **Enterprise / Invoicing Contact:** \`enterprise@privacyscrubber.com\``
+      ].join('\n')
+    },
+    teams: {
+      titleUpper: 'ADOPTION OF PRIVACYSCRUBBER TEAMS FOR AI IDES (ZTDS STANDARD)',
+      titleMd: 'Adoption of PrivacyScrubber TEAMS for AI IDEs (ZTDS Standard)',
+      subjectText: 'Approval Request: Zero-Trust AI IDE Protection & Team Governance (@privacyscrubber/mcp-server)',
+      subjectMd: 'Architectural Approval & License Procurement for Zero-Trust AI IDE Protection',
+      summaryText: "We propose standardizing on PrivacyScrubber TEAMS across our engineering organization for AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed, Copilot). PrivacyScrubber intercepts and scrubs proprietary source code, cloud credentials, database connection strings, and customer PII in local developer device memory before any prompt leaves the developer's workstation.",
+      summaryMd: 'We recommend adopting **PrivacyScrubber TEAMS** (`@privacyscrubber/mcp-server`) to enforce **Zero-Trust Data Sanitization (ZTDS)** across all developer AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed, Copilot).\n\nPrivacyScrubber intercepts and scrubs proprietary source code, cloud credentials (AWS, JWT, Stripe), database connection strings, and customer PII **in local developer device memory before external API transmission to OpenAI, Anthropic, or model providers**, and deterministically restores authentic values upon response return.',
+      legacyLabel: 'Traditional Per-Seat DLP (Nightfall, Cyberhaven)',
+      legacyPrice: '$30 - $60 / user / month ($300-$600/mo for 10 devs)',
+      productCol: 'PrivacyScrubber TEAMS',
+      priceSummary: '$99 / month flat for the ENTIRE engineering team (unlimited seats and agents)',
+      priceShort: '$99 / month flat (unlimited seats & agents)',
+      deployCmd: '`npx -y @privacyscrubber/mcp-server install` + `activate <YOUR_KEY>` in 30 seconds',
+      actionText: [
+        `Approve commercial license upgrade for ${developer} (~${teamSize} engineers, unlimited seats):`,
+        `* License Tier: PrivacyScrubber TEAMS ($99/month flat)`,
+        `* Direct Procurement & License Activation: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=teams_procurement`,
+        `* Instant CLI Activation: npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>`,
+        `* Enterprise / Invoicing Contact: enterprise@privacyscrubber.com`
+      ].join('\n'),
+      actionMd: [
+        `We request approval to acquire a **PrivacyScrubber TEAMS License** ($99/month flat) to unlock centralized governance and unlimited protection for our engineering team.`,
+        ``,
+        `* **Direct Procurement Portal:** [https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=teams_procurement](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=teams_procurement)`,
+        `* **Instant Activation (no IDE restart):** \`npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>\``,
+        `* **Procurement / Invoicing Contact:** \`enterprise@privacyscrubber.com\``
+      ].join('\n')
     }
+  };
 
-    return `# Internal Memo: Adoption of PrivacyScrubber Developer SDK (ZTDS Standard)
+  const spec = MEMO_SPECS[normalizedTier] || MEMO_SPECS.teams;
 
-| **To** | Chief Information Security Officer (CISO), Data Protection Officer (DPO), VP Engineering |
-| :--- | :--- |
-| **From** | ${developer} |
-| **Date** | ${dateStr} |
-| **Subject** | Architectural Approval & License Procurement for Zero-Trust AI Sanitization |
-| **Target System** | ${appName} |
-| **Estimated Scope** | ~${teamSize} engineers / ${estimatedVolume} |
-
----
-
-### 1. Executive Summary
-We recommend adopting the **PrivacyScrubber Developer SDK** (\`@privacyscrubber/sdk\`) to enforce **Zero-Trust Data Sanitization (ZTDS)** across all internal AI pipelines, LangChain agents, microservices, and developer toolchains.
-
-The SDK redacts PII, regulatory identifiers, and developer secrets **in-process before external API egress to OpenAI, Anthropic, or external LLM providers**, and deterministically restores original values upon response return.
-
----
-
-### 2. Architectural Invariants (Zero-Trust Data Sanitization)
-* **Zero Network & Cloud Leakage (ZTDS™):** 100% of sanitization and token restoration executes in local Node.js process memory. No prompt data or telemetry ever leaves our VPC/infrastructure.
-* **Temporary In-Memory Tokens:** Masking mappings (\`[EMAIL_1]\`, \`[NAME_1]\`, \`[SECRET_1]\`) stay in temporary local memory and are strictly scoped to request execution context.
-* **Ultra-Low Latency:** Micro-benchmarks verify <0.1ms execution overhead per prompt, compared to 200–400ms for network-based cloud DLP proxies.
-* **Full Reversibility:** Bidirectional round-trip reconstruction ensures downstream application logic receives intact responses without exposing sensitive data to model providers.
-
----
-
-### 3. Compliance Framework Mapping
-The SDK provides out-of-the-box technical safeguards supporting compliance controls (informational mapping, not a legal determination):
-* **GDPR (Regulation (EU) 2016/679) & CCPA/CPRA:** Reduces cross-border PII exposure before prompts reach third-party AI models and supports Art. 25/32 technical safeguards.
-* **HIPAA (§164.514 Safe Harbor):** Automated masking of Medical Record Numbers (MRNs), patient identifiers, and health insurance IDs to support de-identification workflows.
-* **SOC 2 Type II & ISO 27001 (Control A.8.11):** Supports data masking controls and helps prevent unauthorized logging of confidential client data.
-* **PCI DSS v4.0:** Sanitization of payment cards, IBANs, and financial ledger data.
-* **NIST SP 800-53:** DevOps secret interception for AWS keys, JWT tokens, database URIs, and private API keys.
-* **EU AI Act (Art. 50):** Data minimization and local SHA-256 audit receipt generation.
-
----
-
-### 4. Financial & Architectural Comparison (TCO)
-
-| Evaluation Factor | Traditional Cloud DLP (AWS/GCP/Nightfall) | PrivacyScrubber Developer SDK |
-| :--- | :--- | :--- |
-| **Pricing Model** | \$1,500 – \$4,000 / month (metered per GB/token) | **\$299 / month flat** (unlimited nodes & tokens) |
-| **Network Egress** | Requires outbound network calls to DLP vendor | **0 bytes** (100% local Node.js process memory) |
-| **Added Latency** | +200ms – +450ms network round-trip | **<0.1ms** (in-memory regular expressions) |
-| **Vendor Sub-processors** | Third-party cloud vendor added to vendor list | **None added** (local software library) |
-| **Deployment** | Complex API gateways and proxy configurations | \`npm install @privacyscrubber/sdk\` in 3 minutes |
-
----
-
-### 5. Procurement Recommendation
-We request approval to acquire a **Developer SDK License** (\$299/month flat or \$2,990/year) to unlock unlimited throughput across all microservices and CI/CD pipelines.
-
-* **Direct Procurement Portal:** [https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=sdk_procurement](https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=sdk_procurement)
-* **Procurement / Invoicing Contact:** \`enterprise@privacyscrubber.com\`
-`;
-  }
-
-  if (normalizedTier === 'both') {
-    if (format === 'text') {
-      return `MEMORANDUM: ENTERPRISE ADOPTION OF PRIVACYSCRUBBER (TEAMS + DEVELOPER SDK)
-
-TO: Chief Information Security Officer (CISO), Data Protection Officer (DPO), VP Engineering
-FROM: ${developer}
-DATE: ${dateStr}
-SUBJECT: Approval Request: Comprehensive Zero-Trust Data Sanitization (TEAMS + SDK)
-TARGET SYSTEMS: AI IDEs (Cursor, Claude Desktop, Windsurf) + Backend AI Pipelines
-ESTIMATED VOLUME: ${estimatedVolume} across ~${teamSize} engineers
-
-1. EXECUTIVE SUMMARY
-We propose standardizing on PrivacyScrubber across our entire AI stack:
-1. PrivacyScrubber TEAMS ($99/mo flat): Secures developer AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed).
-2. PrivacyScrubber Developer SDK ($299/mo flat): In-memory sanitization for backend microservices, ETL, and RAG pipelines.
-Combined cost is $398/mo flat, replacing $4,000–$8,000/mo in legacy metered cloud DLP proxies with <0.1ms local latency (no cloud proxy hop).
-
-2. ZERO-TRUST ARCHITECTURAL INVARIANTS
-* 100% Local In-Memory Processing: 0 bytes network egress, no cloud DLP sub-processor added.
-* In-Memory Token Mapping: Masking maps remain in temporary local memory.
-* Sub-Millisecond Execution: Minimizes latency overhead on developer IDEs and microservices.
-
-3. COMPLIANCE COVERAGE
-Pre-configured for 30 specialized industry profiles: GDPR, CCPA/CPRA, HIPAA Safe Harbor, SOC 2 Type II, PCI DSS v4.0, NIST SP 800-53, EU AI Act Art. 50.
-
-4. TOTAL COST OF OWNERSHIP (TCO) COMPARISON
-* Traditional Cloud DLP: $4,000 - $8,000 / month (metered usage + per-seat IDE licenses).
-* PrivacyScrubber Bundle (TEAMS + SDK): $398 / month flat (unlimited engineers + unlimited backend nodes).
-
-5. ACTION REQUESTED
-Approve enterprise commercial license activation ($398/month flat):
-* TEAMS Portal ($99/mo): https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement
-* SDK Portal ($299/mo): https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement
-* Enterprise Contact: enterprise@privacyscrubber.com
-`;
-    }
-
-    return `# Internal Memo: Enterprise Adoption of PrivacyScrubber (TEAMS + Developer SDK)
-
-| **To** | Chief Information Security Officer (CISO), Data Protection Officer (DPO), VP Engineering |
-| :--- | :--- |
-| **From** | ${developer} |
-| **Date** | ${dateStr} |
-| **Subject** | Comprehensive Approval: Zero-Trust AI Sanitization (IDE Agents + Backend Pipelines) |
-| **Target Systems** | ${appName} |
-| **Estimated Scope** | ~${teamSize} engineers / ${estimatedVolume} |
-
----
-
-### 1. Executive Summary
-We recommend standardizing on **PrivacyScrubber** across our full technology stack to enforce **Zero-Trust Data Sanitization (ZTDS)**:
-1. **PrivacyScrubber TEAMS (\$99/month flat):** Secures all developer AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed) with unlimited seats.
-2. **PrivacyScrubber Developer SDK (\$299/month flat):** In-memory PII/secret scrubbing for backend microservices, ETL pipelines, and RAG vector databases.
-
-Combined TCO is **\$398/month flat**, replacing **\$4,000–\$8,000/month** in legacy metered cloud DLP tools while reducing latency to <0.1ms.
-
----
-
-### 2. Architectural Invariants (Zero-Trust Data Sanitization)
-* **Zero Network & Cloud Leakage (ZTDS™):** 100% of sanitization executes in local device memory (IDE developer machines and backend container VPCs).
-* **No Cloud DLP Sub-Processor Added:** Keeps sanitization local to reduce third-party DLP transfer risk and support GDPR Article 28 / 32 technical safeguards (not a legal exemption).
-* **Deterministic Round-Trip Restoration:** Automatically restores placeholders in response payloads.
-
----
-
-### 3. Financial & Architectural Comparison (TCO)
-
-| Evaluation Metric | Enterprise Cloud DLP (Nightfall, AWS Macie, GCP DLP) | PrivacyScrubber Enterprise Bundle (TEAMS + SDK) |
-| :--- | :--- | :--- |
-| **Monthly Cost** | \$4,000 – \$8,000 / month (per-seat + usage metered) | **\$398 / month flat** (unlimited seats & nodes) |
-| **Network Egress** | Outbound traffic to third-party vendor clouds | **0 bytes** (100% temporary local memory) |
-| **Added Latency** | +200ms – +450ms network round-trip per prompt | **<0.1ms** (in-process regular expression engine) |
-| **Vendor Sub-processors** | Added to corporate DPA vendor roster | **None added** (local software libraries) |
-
----
-
-### 4. Procurement Recommendation
-We request approval to activate the enterprise bundle:
-* **TEAMS License (\$99/mo flat):** [https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement)
-* **Developer SDK License (\$299/mo flat):** [https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement](https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=bundle_procurement)
-* **Enterprise / Invoicing Contact:** \`enterprise@privacyscrubber.com\`
-`;
-  }
-
-  // Default: TEAMS ($99/mo flat)
   if (format === 'text') {
-    return `MEMORANDUM: ADOPTION OF PRIVACYSCRUBBER TEAMS FOR AI IDES (ZTDS STANDARD)
+    return `MEMORANDUM: ${spec.titleUpper}
 
 TO: Chief Information Security Officer (CISO), Data Protection Officer (DPO), VP Engineering
 FROM: ${developer}
 DATE: ${dateStr}
-SUBJECT: Approval Request: Zero-Trust AI IDE Protection & Team Governance (@privacyscrubber/mcp-server)
+SUBJECT: ${spec.subjectText}
 TARGET SYSTEM: ${appName}
 ESTIMATED SCOPE: ~${teamSize} engineers / ${estimatedVolume}
 
 1. EXECUTIVE SUMMARY
-We propose standardizing on PrivacyScrubber TEAMS across our engineering organization for AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed, Copilot). PrivacyScrubber intercepts and scrubs proprietary source code, cloud credentials, database connection strings, and customer PII in local developer device memory before any prompt leaves the developer's workstation.
+${spec.summaryText}
 
 2. ZERO-TRUST ARCHITECTURAL INVARIANTS
-* 100% Local In-Memory Processing: Zero Network & Cloud Leakage (ZTDS™). All redaction runs directly in local developer device memory via the MCP stdio protocol.
-* Bidirectional Round-Trip Restoration: Restores authentic secrets locally in memory before showing the AI response to the developer.
+* Zero Network & Cloud Leakage (ZTDS™): 100% local in-memory processing. Zero external API calls, zero telemetry egress, no cloud DLP sub-processor added.
 * Temporary Local Mapping: All session token mappings remain in temporary process memory and are discarded upon session close.
+* Sub-Millisecond Execution: Executes in <0.1ms per prompt in local memory, minimizing latency overhead.
 * No Cloud DLP Sub-Processor: Keeps sanitization local to support GDPR Art. 28 / 32 technical safeguards (controller obligations remain with your organization).
 
 3. COMPLIANCE & REGULATORY COVERAGE
-Pre-configured for 30 specialized industry profiles and compliance frameworks:
-* GDPR (Art. 4, 9, 32) & CCPA/CPRA: Ephemeral tokenization.
+Pre-configured for 30 specialized industry profiles and compliance frameworks (informational safeguard mapping):
+* GDPR (Art. 4, 25, 28, 32) & CCPA/CPRA: Ephemeral local tokenization.
 * HIPAA (§164.514 Safe Harbor): MRNs, medical record codes, patient identifiers.
 * SOC 2 Type II & ISO 27001 (A.8.11): Zero persistent unencrypted PII.
 * PCI DSS v4.0: PAN, CVV, IBAN, bank ledger sanitization.
@@ -2442,52 +2069,41 @@ Pre-configured for 30 specialized industry profiles and compliance frameworks:
 * EU AI Act (Art. 50): Data minimization and 0-byte external network transmission.
 
 4. TOTAL COST OF OWNERSHIP (TCO) COMPARISON
-* Per-Seat Enterprise DLP (Nightfall, Cyberhaven, AWS Macie):
-  - Cost: $30 - $60 / developer / month ($300 - $600/mo for 10 devs; $3,000/mo for 50 devs).
-  - Latency: +200ms - 400ms added network roundtrip per AI interaction.
-  - Sub-processor Risk: Requires vendor DPA, external network egress.
-* PrivacyScrubber TEAMS:
-  - Cost: $99 / month flat for the ENTIRE engineering team (unlimited seats and agents).
-  - Latency: <0.1ms (in-process memory).
-  - Sub-processor Risk: No cloud DLP sub-processor added (pure local stdio MCP server).
+* ${spec.legacyLabel}: ${spec.legacyPrice}; +200ms - 400ms network roundtrip; external vendor sub-processor required.
+* ${spec.productCol}: ${spec.priceSummary}; <0.1ms in-process memory; no cloud DLP sub-processor added.
 
 5. ACTION REQUESTED
-Approve commercial license upgrade for ${developer} (~${teamSize} engineers, unlimited seats):
-* License Tier: PrivacyScrubber TEAMS ($99/month flat)
-* Direct Procurement & License Activation: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=teams_procurement
-* Enterprise / Invoicing Contact: enterprise@privacyscrubber.com
+${spec.actionText}
 `;
   }
 
-  return `# Internal Memo: Adoption of PrivacyScrubber TEAMS for AI IDEs (ZTDS Standard)
+  return `# Internal Memo: ${spec.titleMd}
 
 | **To** | Chief Information Security Officer (CISO), Data Protection Officer (DPO), VP Engineering |
 | :--- | :--- |
 | **From** | ${developer} |
 | **Date** | ${dateStr} |
-| **Subject** | Architectural Approval & License Procurement for Zero-Trust AI IDE Protection |
+| **Subject** | ${spec.subjectMd} |
 | **Target System** | ${appName} |
 | **Estimated Scope** | ~${teamSize} engineers / ${estimatedVolume} |
 
 ---
 
 ### 1. Executive Summary
-We recommend adopting **PrivacyScrubber TEAMS** (\`@privacyscrubber/mcp-server\`) to enforce **Zero-Trust Data Sanitization (ZTDS)** across all developer AI IDEs (Cursor, Claude Desktop, Windsurf, Claude Code, Zed, Copilot).
-
-PrivacyScrubber intercepts and scrubs proprietary source code, cloud credentials (AWS, JWT, Stripe), database connection strings, and customer PII **in local developer device memory before external API transmission to OpenAI, Anthropic, or model providers**, and deterministically restores authentic values upon response return.
+${spec.summaryMd}
 
 ---
 
 ### 2. Architectural Invariants (Zero-Trust Data Sanitization)
-* **Zero Network & Cloud Leakage (ZTDS™):** 100% of sanitization and token restoration executes in local developer workstation memory via the MCP stdio protocol. No code or credentials ever leave our machines.
+* **Zero Network & Cloud Leakage (ZTDS™):** 100% of sanitization and token restoration executes in local process memory. No prompt data or telemetry ever leaves our infrastructure.
 * **Temporary In-Memory Tokens:** Masking mappings (\`[EMAIL_1]\`, \`[NAME_1]\`, \`[SECRET_1]\`) stay in temporary local memory and are strictly scoped to request execution context.
-* **Sub-Millisecond Execution:** Micro-benchmarks verify <0.1ms execution overhead per prompt, minimizing latency impact on developer flow.
+* **Sub-Millisecond Execution:** Micro-benchmarks verify <0.1ms execution overhead per prompt, compared to 200-400ms for network-based cloud DLP proxies.
 * **No Cloud DLP Sub-Processor:** Operates locally with 0 bytes outbound prompt transmission, supporting GDPR Article 28 / 32 technical safeguards (not a legal exemption).
 
 ---
 
 ### 3. Compliance Framework Mapping
-PrivacyScrubber provides out-of-the-box technical safeguards supporting compliance controls (informational mapping, not a legal determination):
+Provides out-of-the-box technical safeguards supporting compliance controls (informational mapping, not a legal determination):
 * **GDPR (Regulation (EU) 2016/679) & CCPA/CPRA:** Reduces cross-border PII exposure before prompts reach third-party AI models and supports Art. 25/32 technical safeguards.
 * **HIPAA (§164.514 Safe Harbor):** Automated masking of Medical Record Numbers (MRNs), patient identifiers, and health insurance IDs to support de-identification workflows.
 * **SOC 2 Type II & ISO 27001 (Control A.8.11):** Supports data masking controls and helps prevent unauthorized logging of confidential client data.
@@ -2499,25 +2115,30 @@ PrivacyScrubber provides out-of-the-box technical safeguards supporting complian
 
 ### 4. Financial & Architectural Comparison (TCO)
 
-| Evaluation Factor | Traditional Per-Seat DLP (Nightfall, Cyberhaven) | PrivacyScrubber TEAMS |
+| Evaluation Factor | ${spec.legacyLabel} | ${spec.productCol} |
 | :--- | :--- | :--- |
-| **Pricing Model** | \$30 – \$60 / user / month (\$300–\$600/mo for 10 devs) | **\$99 / month flat** (unlimited seats & agents) |
-| **Network Egress** | Outbound network calls to vendor cloud inspection proxy | **0 bytes** (100% local workstation memory) |
-| **Added Latency** | +200ms – +450ms network round-trip | **<0.1ms** (in-memory regular expressions) |
-| **Vendor Sub-processors** | Third-party cloud vendor added to vendor list | **None added** (100% local stdio software) |
-| **Deployment** | Complex enterprise proxy configuration | \`npx @privacyscrubber/mcp-server init\` in 30 seconds |
+| **Pricing Model** | ${spec.legacyPrice} | **${spec.priceShort}** |
+| **Network Egress** | Outbound network calls to vendor cloud proxy | **0 bytes** (100% local process memory) |
+| **Added Latency** | +200ms - +450ms network round-trip | **<0.1ms** (in-memory local engine) |
+| **Vendor Sub-processors** | Third-party cloud vendor added to vendor list | **None added** (local software) |
+| **Deployment** | Complex enterprise proxy configuration | ${spec.deployCmd} |
 
 ---
 
 ### 5. Procurement Recommendation
-We request approval to acquire a **PrivacyScrubber TEAMS License** (\$99/month flat) to unlock centralized governance and unlimited protection for our engineering team.
-
-* **Direct Procurement Portal:** [https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=teams_procurement](https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_memo&utm_medium=ciso_memo&utm_campaign=teams_procurement)
-* **Procurement / Invoicing Contact:** \`enterprise@privacyscrubber.com\`
+${spec.actionMd}
 `;
 }
 
 function buildMcpInstructions(toolsetName, allowUnmaskRpc) {
+  if (toolsetName === "simple") {
+    return [
+      "PrivacyScrubber runs 100% in local device memory. Nothing is sent over the network.",
+      "1. MASK: Before you reason over user text, logs or code that may contain personal data or secrets, call 'mask_text'. For a file or a whole folder, call 'mask_path'.",
+      "2. WORK ON PLACEHOLDERS: Keep placeholders like [EMAIL_1], [API_KEY_1], [NAME_1] unchanged while you work.",
+      "3. RESTORE: Before showing the final answer to the user, call 'restore_text' on it to put the real values back locally."
+    ].join("\n");
+  }
   if (toolsetName === "ztds") {
     return [
       "Zero Network & Cloud Leakage (ZTDS™) Protocol Active (100% in local device memory).",
@@ -2540,11 +2161,41 @@ function buildMcpInstructions(toolsetName, allowUnmaskRpc) {
     "AUTOMATIC INTERCEPTION RULES FOR AI AGENTS:",
     "1. FILE READS: Before reading .env, configs, logs, database dumps, or documents (DOCX/PDF/XLSX/CSV/JSON), call 'guard_read_file' (or 'sanitize_file') instead of native file read tools.",
     "2. SHELL & GIT: Route terminal commands that may output secrets or PII through 'guard_exec', and inspect diffs via 'guard_git_diff'.",
-    "3. RAW TEXT & RAG: Sanitize raw user PII/secrets in prompts via 'sanitize_text' (or 'guard_rag_chunk' for vector chunks) before external reasoning.",
+    toolsetName === "full"
+      ? "3. RAW TEXT & RAG: Sanitize raw user PII/secrets in prompts via 'sanitize_text' (or 'guard_rag_chunk' for vector chunks) before external reasoning."
+      : "3. RAW TEXT: Sanitize raw user PII/secrets in prompts via 'sanitize_text' before external reasoning.",
     allowUnmaskRpc
       ? "4. LOCAL RESTORATION: Keep placeholders like [EMAIL_1], [API_KEY_1], [NAME_1] intact during reasoning. Call 'reveal_text' to restore final answers, 'guard_apply_patch' to write unmasked code/configs to disk, 'guard_exec' for local command execution, or 'guard_unmask_args' for local tool calls."
       : "4. LOCAL RESTORATION: Keep placeholders like [EMAIL_1], [API_KEY_1], [NAME_1] intact during reasoning. Call 'reveal_text' to restore final answers, 'guard_apply_patch' to write unmasked code/configs to disk, or 'guard_exec' for local command execution."
   ].join("\n");
+}
+
+export const looksLikePlaceholderKey = sharedLooksLikePlaceholderKey;
+
+// Returns a one-line warning when a key is configured (via env or ~/.privacyscrubber/license) but does not unlock a paid/eval tier.
+export function getLicenseKeyWarning(license) {
+  const lic = license || checkLicenseStatus();
+  const raw = String((lic && lic.rawKey) || '').trim();
+  if (!raw || lic.isPro || lic.isEval) return '';
+  const sourceLabel = lic.source === 'file'
+    ? `License file (${lic.sourceDetail || '~/.privacyscrubber/license'})`
+    : (lic.sourceDetail || 'PRIVACYSCRUBBER_KEY');
+  if (lic.placeholder || looksLikePlaceholderKey(raw)) {
+    return lic.source === 'file'
+      ? `${sourceLabel} contains a placeholder value. Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day). Run "npx -y @privacyscrubber/mcp-server deactivate" or "activate <YOUR_KEY>".`
+      : `${sourceLabel} is set to a placeholder value. Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day). Remove the env entry or run "npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>".`;
+  }
+  if (lic.expired) {
+    // checkLicenseStatus() already printed the one-time expiry warning.
+    return '';
+  }
+  return `${sourceLabel} is set but is not a valid license (${lic.error || 'invalid'}). Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day).`;
+}
+
+function describeTierShort(license) {
+  if (license && license.isPro) return `${String(license.type || 'PRO').toUpperCase()} license`;
+  if (license && license.isEval) return 'EVAL license';
+  return `Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day)`;
 }
 
 const MCP_SYSTEM_INSTRUCTIONS = buildMcpInstructions(activeToolset, allowExposeUnmaskRpc);
@@ -2639,6 +2290,10 @@ const ALL_TOOLS = [
               type: "array",
               items: { type: "string" },
               description: "Optional list of words or values to keep visible (not hidden) for this and future calls in the session."
+            },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
             },
             session_id: {
               type: "string",
@@ -3494,6 +3149,69 @@ const ALL_TOOLS = [
       }
 ];
 
+const MASK_PATH_DEFAULT_MAX_FILES = 50;
+const MASK_PATH_HARD_MAX_FILES = 200;
+const MASK_PATH_MAX_DEPTH = 6;
+const MASK_PATH_MAX_FILE_BYTES = 1024 * 1024;
+const MASK_PATH_MAX_OUTPUT_CHARS = 200000;
+const MASK_PATH_SKIP_DIRS = new Set(['.git', 'node_modules', '.next', 'dist', 'build', '.cache', '.venv', 'venv', '__pycache__', '.idea', '.vscode', 'coverage', 'vendor', 'target']);
+const MASK_PATH_BINARY_EXTS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico', '.tif', '.tiff', '.heic', '.mp3', '.mp4', '.mov', '.avi', '.wav', '.flac', '.ogg', '.webm', '.zip', '.gz', '.tgz', '.bz2', '.xz', '.7z', '.rar', '.tar', '.jar', '.war', '.class', '.exe', '.dll', '.so', '.dylib', '.bin', '.o', '.a', '.wasm', '.woff', '.woff2', '.ttf', '.otf', '.eot', '.sqlite', '.db', '.pyc', '.iso', '.dmg', '.psd', '.sketch', '.fig']);
+const MASK_PATH_DOCUMENT_EXTS = new Set(['.pdf', '.docx', '.xlsx', '.xls']);
+const MASK_PATH_CODE_EXTS = new Set(['.js', '.ts', '.jsx', '.tsx', '.py', '.go', '.rs', '.java', '.rb', '.php', '.cs', '.sh', '.bash', '.zsh', '.env', '.yaml', '.yml', '.toml', '.sql']);
+
+// Simple toolset (default): 3 plain-language tools. Old names stay callable everywhere.
+(function registerSimpleTools() {
+  const byName = (n) => ALL_TOOLS.find((t) => t.name === n);
+  const st = byName('sanitize_text');
+  const rt = byName('reveal_text');
+  const simpleTools = [
+    {
+      ...st,
+      name: 'mask_text',
+      description: "Mask private data in text before an AI model sees it. Replaces names, emails, phone numbers, IDs, API keys and passwords with placeholders like [EMAIL_1] and [API_KEY_1]. Real values stay in local memory on this device. Use restore_text to put them back.",
+      annotations: { ...st.annotations, title: 'Mask Text' }
+    },
+    {
+      ...rt,
+      name: 'restore_text',
+      description: "Put the real values back. Replaces placeholders like [EMAIL_1] in a text (for example the AI's final answer) with the original values kept in local memory by mask_text or mask_path.",
+      annotations: { ...rt.annotations, title: 'Restore Text' },
+      inputSchema: {
+        ...rt.inputSchema,
+        properties: {
+          ...rt.inputSchema.properties,
+          session_id: { type: 'string', description: "Optional session ID used with mask_text / mask_path. Defaults to 'default'." }
+        }
+      }
+    },
+    {
+      name: 'mask_path',
+      description: "Mask private data in a local file or a whole folder. For a file (text, code, .eml, .rtf, .docx, .pdf, .xlsx) it returns the masked content. For a folder it walks text files (skips binaries, node_modules, .git; max depth 6, up to 50 files by default) and returns masked content per file plus a summary table. Placeholders restore with restore_text.",
+      annotations: {
+        title: 'Mask File or Folder',
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'Absolute or workspace-relative path to a file or a folder.' },
+          profile: { type: 'string', description: PROFILE_PARAM_DESCRIPTION },
+          sector: { type: 'string', description: SECTOR_PARAM_DESCRIPTION },
+          max_files: { type: 'number', description: `Folder mode only. Maximum number of files to mask (default ${MASK_PATH_DEFAULT_MAX_FILES}, max ${MASK_PATH_HARD_MAX_FILES}).` },
+          compact: { type: 'boolean', description: 'Optional. Compact 1-line receipt (file mode).' },
+          detect_secrets: { type: 'boolean', description: 'Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns.' },
+          session_id: { type: 'string', description: "Optional session ID for multi-agent isolation. Defaults to 'default'." }
+        },
+        required: ['path']
+      }
+    }
+  ];
+  ALL_TOOLS.push(...simpleTools);
+})();
+
 server.setRequestHandler(ListToolsRequestSchema, async () => {
   const allowSet = TOOLSET_NAMES[activeToolset];
   const exposedTools = ALL_TOOLS.filter((t) => {
@@ -3508,38 +3226,66 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
 });
 
 // List available prompts
-server.setRequestHandler(ListPromptsRequestSchema, async () => {
-  return {
-    prompts: [
+function isToolExposed(toolName, toolsetName = activeToolset) {
+  const allowSet = TOOLSET_NAMES[toolsetName];
+  return allowSet ? allowSet.has(toolName) : true;
+}
+
+function promptToolNames(toolsetName = activeToolset) {
+  if (toolsetName === 'simple') return { mask: 'mask_text', maskFile: 'mask_path', restore: 'restore_text' };
+  if (toolsetName === 'ztds') return { mask: 'ztds_sanitize', maskFile: null, restore: 'ztds_restore' };
+  return { mask: 'sanitize_text', maskFile: 'sanitize_file', restore: 'reveal_text' };
+}
+
+const PROMPT_DEFINITIONS = [
+  {
+    name: "secure_ai_workflow",
+    description: "Zero-Trust Data Sanitization workflow instruction. Use this to automatically scrub PII before processing data.",
+  },
+  {
+    name: "safe_redaction_workflow",
+    description: "Instructions for using the redact_file tool safely with QA checks.",
+    requiresTool: "redact_file"
+  },
+  {
+    name: "agentic_guard_instructions",
+    description: "Zero-Trust Agentic Guard instructions for autonomous AI agents (Cursor, Windsurf, Claude Code).",
+    requiresTool: "guard_exec"
+  },
+  {
+    name: "ztds_guard",
+    description: "Activates the ZTDS Zero-Trust Data Sanitization guardrail for Antigravity, Claude, or Cursor.",
+    arguments: [
       {
-        name: "secure_ai_workflow",
-        description: "Zero-Trust Data Sanitization workflow instruction. Use this to automatically scrub PII before processing data.",
-      },
-      {
-        name: "safe_redaction_workflow",
-        description: "Instructions for using the redact_file tool safely with QA checks.",
-      },
-      {
-        name: "agentic_guard_instructions",
-        description: "Zero-Trust Agentic Guard instructions for autonomous AI agents (Cursor, Windsurf, Claude Code).",
-      },
-      {
-        name: "ztds_guard",
-        description: "Activates the ZTDS Zero-Trust Data Sanitization guardrail for Antigravity, Claude, or Cursor.",
-        arguments: [
-          {
-            name: "task",
-            description: "The task description or prompt to execute safely.",
-            required: true
-          }
-        ]
+        name: "task",
+        description: "The task description or prompt to execute safely.",
+        required: true
       }
     ]
+  }
+];
+
+function isPromptExposed(promptName) {
+  const def = PROMPT_DEFINITIONS.find((p) => p.name === promptName);
+  if (!def) return false;
+  return !def.requiresTool || isToolExposed(def.requiresTool);
+}
+
+// List available prompts (only prompts whose tools exist in the active toolset)
+server.setRequestHandler(ListPromptsRequestSchema, async () => {
+  return {
+    prompts: PROMPT_DEFINITIONS
+      .filter((p) => isPromptExposed(p.name))
+      .map(({ requiresTool, ...rest }) => rest)
   };
 });
 
 // Handle prompt execution
 server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+  if (PROMPT_DEFINITIONS.some((p) => p.name === request.params.name) && !isPromptExposed(request.params.name)) {
+    throw new Error(`Prompt '${request.params.name}' needs tools that are not in the active toolset '${activeToolset}'. Start the server with --toolset=full (or agent) to use it.`);
+  }
+  const promptNames = promptToolNames();
   if (request.params.name === "safe_redaction_workflow") {
     return {
       description: "Instructions for safely redacting files in-place.",
@@ -3579,7 +3325,7 @@ server.setRequestHandler(GetPromptRequestSchema, async (request) => {
           role: "user",
           content: {
             type: "text",
-            text: `[ZTDS Zero-Trust Guardrail Active]\nEnsure all sensitive entities (names, emails, credentials, IDs) are sanitized via ztds_sanitize before transmission. Restore tokens in output via ztds_restore.\n\nTask: ${task}`
+            text: `[ZTDS Zero-Trust Guardrail Active]\nEnsure all sensitive entities (names, emails, credentials, IDs) are masked via ${promptNames.mask} before transmission. Restore tokens in output via ${promptNames.restore}.\n\nTask: ${task}`
           }
         }
       ]
@@ -3596,7 +3342,7 @@ server.setRequestHandler(GetPromptRequestSchema, async (request) => {
         role: "user",
         content: {
           type: "text",
-          text: "You are a secure, privacy-first AI agent. Whenever you are asked to process, analyze, or rewrite text or files that may contain PII (Personally Identifiable Information), secrets, or credentials, you MUST follow this Zero-Trust workflow:\n\n1. STEP 1: Call the `sanitize_text` or `sanitize_file` tool first to scrub the input. DO NOT process the raw user data.\n2. STEP 2: Perform your analysis or task on the sanitized output provided by the tool.\n3. STEP 3: Before returning your final answer to the user, you MUST call the `reveal_text` tool, passing your final answer. This will restore the original private data (e.g., replacing [EMAIL_1] with the real email).\n4. STEP 4: Return the result of the `reveal_text` tool to the user."
+          text: `You are a secure, privacy-first AI agent. Whenever you are asked to process, analyze, or rewrite text or files that may contain PII (Personally Identifiable Information), secrets, or credentials, you MUST follow this Zero-Trust workflow:\n\n1. STEP 1: Call the \`${promptNames.mask}\`${promptNames.maskFile ? ` or \`${promptNames.maskFile}\`` : ''} tool first to mask the input. DO NOT process the raw user data.\n2. STEP 2: Perform your analysis or task on the masked output provided by the tool.\n3. STEP 3: Before returning your final answer to the user, you MUST call the \`${promptNames.restore}\` tool, passing your final answer. This will restore the original private data (e.g., replacing [EMAIL_1] with the real email).\n4. STEP 4: Return the result of the \`${promptNames.restore}\` tool to the user.`
         }
       }
     ]
@@ -3732,7 +3478,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
         {
           uri,
           mimeType: "text/markdown",
-          text: `# PrivacyScrubber ZTDS Profiles Catalog (30 Specialized Industry Profiles)\n\n${lines.join("\n")}\n\n*Usage: Pass \`"profile": "<name>"\` or \`"sector": "<name>"\` to \`sanitize_text\`, \`sanitize_file\`, or \`guard_read_file\`.*`
+          text: `# PrivacyScrubber ZTDS Profiles Catalog (30 Specialized Industry Profiles)\n\n${lines.join("\n")}\n\n*Usage: Pass \`"profile": "<name>"\` or \`"sector": "<name>"\` to \`mask_text\`, \`mask_path\`, \`sanitize_text\`, \`sanitize_file\`, or \`guard_read_file\`.*`
         }
       ]
     };
@@ -3747,7 +3493,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
         {
           uri,
           mimeType: "text/markdown",
-          text: `# Profile: ${profileName}\n\n**Description:** ${desc}\n\n*Note: To use this profile, pass \`"profile": "${profileName}"\` or \`"sector": "${profileName}"\` to tools like \`scrub_text\`, \`sanitize_text\`, or \`sanitize_file\`. Advanced profiles include a 5,000 character Free trial quota; PRO/TEAMS tiers grant unlimited characters.*`
+          text: `# Profile: ${profileName}\n\n**Description:** ${desc}\n\n*Note: To use this profile, pass \`"profile": "${profileName}"\` or \`"sector": "${profileName}"\` to tools like \`mask_text\`, \`mask_path\`, \`sanitize_text\`, or \`sanitize_file\`. Specialized profiles include a 5,000-character per-call trial on Free/EVAL; PRO/TEAMS/SDK tiers grant unlimited characters.*`
         }
       ]
     };
@@ -4287,13 +4033,291 @@ function extractXlsxTextSafely(buf) {
   return content;
 }
 
+async function extractStructuredDocumentText(resolvedPath, rawBuffer, license) {
+  const ext = path.extname(resolvedPath).toLowerCase();
+  if (ext === '.docx') {
+    try {
+      const content = await extractDocxTextWithMetadata(rawBuffer);
+      return { ok: true, content, ext, isStructuredDoc: true };
+    } catch (docxErr) {
+      return {
+        ok: false,
+        response: { isError: true, content: [{ type: "text", text: `Error: Failed to parse DOCX file: ${docxErr.message}` }] }
+      };
+    }
+  }
+
+  if (ext === '.pdf' || ext === '.xlsx' || ext === '.xls') {
+    if (!license.isPro) {
+      const fmtLabel = ext === '.pdf' ? 'PDF' : 'Excel/XLSX';
+      return {
+        ok: false,
+        response: {
+          isError: true,
+          content: [{
+            type: "text",
+            text: [
+              `[PrivacyScrubber PRO / TEAMS] PDF and Excel file sanitization is a PRO feature (${fmtLabel} detected). Plain text, code, CSV, EML, RTF, and DOCX files are included on Free.`,
+              formatMcpUpsell({ tier: 'teams', medium: 'file_type' })
+            ].join('\n\n')
+          }]
+        }
+      };
+    }
+    if (ext === '.pdf') {
+      try {
+        const pdf = require('pdf-parse');
+        const data = await pdf(rawBuffer);
+        return { ok: true, content: data.text || '', ext, isStructuredDoc: true };
+      } catch (pdfErr) {
+        return {
+          ok: false,
+          response: { isError: true, content: [{ type: "text", text: `Error: Failed to parse PDF file: ${pdfErr.message}` }] }
+        };
+      }
+    }
+    try {
+      const content = extractXlsxTextSafely(rawBuffer);
+      return { ok: true, content, ext, isStructuredDoc: true };
+    } catch (xlsxErr) {
+      return {
+        ok: false,
+        response: { isError: true, content: [{ type: "text", text: `Error: Failed to parse Excel file: ${xlsxErr.message}` }] }
+      };
+    }
+  }
+
+  const checkLen = Math.min(rawBuffer.length, 8000);
+  for (let i = 0; i < checkLen; i++) {
+    if (rawBuffer[i] === 0) {
+      return {
+        ok: false,
+        response: {
+          isError: true,
+          content: [{
+            type: "text",
+            text: `Error: Binary file format detected. Only plain text, source code, CSV/JSON/Markdown, EML, RTF, DOCX, and PRO document formats (PDF, XLSX) are supported.\n${formatMcpUpsell({ tier: 'pro', medium: 'binary_file' })}`
+          }]
+        }
+      };
+    }
+  }
+
+  const decoded = decodeEmlOrRtfContent(rawBuffer.toString('utf8'), ext);
+  return { ok: true, content: decoded, ext, isStructuredDoc: false };
+}
+
 // Handle tool execution calls
+// mask_path (folder mode): walks a workspace folder with sane limits, masks every text file into the
+// session token map (so restore_text works on the result) and returns per-file results plus a summary.
+async function maskDirectoryPath(args, rawPath, resolvedDir) {
+  const license = checkLicenseStatus();
+  const profCheck = resolveProfileWithEntitlement(args, license, "General");
+  if (!profCheck.allowed) {
+    return { isError: true, content: [{ type: "text", text: profCheck.error }] };
+  }
+  const sessionId = (typeof args?.session_id === "string" && args.session_id.trim()) ? args.session_id.trim() : "default";
+  const session = getSessionMap(sessionId);
+  const ignoreList = getSessionIgnoreList(sessionId);
+  const requestedMax = Number(args?.max_files);
+  const maxFiles = Number.isFinite(requestedMax) && requestedMax > 0
+    ? Math.min(Math.floor(requestedMax), MASK_PATH_HARD_MAX_FILES)
+    : MASK_PATH_DEFAULT_MAX_FILES;
+
+  const files = [];
+  const skipped = [];
+  let limitHit = false;
+  async function walk(dir, depth) {
+    if (limitHit) return;
+    let entries;
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch (err) {
+      skipped.push({ file: path.relative(resolvedDir, dir) || '.', reason: `unreadable (${err.code || 'error'})` });
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (limitHit) return;
+      if (entry.isSymbolicLink && entry.isSymbolicLink()) continue;
+      const fullPath = path.join(dir, entry.name);
+      const rel = path.relative(resolvedDir, fullPath);
+      if (entry.isDirectory()) {
+        if (MASK_PATH_SKIP_DIRS.has(entry.name)) continue;
+        if (depth >= MASK_PATH_MAX_DEPTH) {
+          skipped.push({ file: rel + '/', reason: `deeper than ${MASK_PATH_MAX_DEPTH} levels` });
+          continue;
+        }
+        const safeChild = resolveWorkspaceSafePath(fullPath, "path");
+        if (!safeChild.ok) continue;
+        await walk(safeChild.resolvedPath, depth + 1);
+      } else if (entry.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        if (MASK_PATH_BINARY_EXTS.has(ext)) {
+          skipped.push({ file: rel, reason: 'binary' });
+          continue;
+        }
+        if (MASK_PATH_DOCUMENT_EXTS.has(ext)) {
+          skipped.push({ file: rel, reason: 'document (call mask_path on this file directly)' });
+          continue;
+        }
+        if (files.length >= maxFiles) {
+          limitHit = true;
+          return;
+        }
+        const safeChild = resolveWorkspaceSafePath(fullPath, "path");
+        if (!safeChild.ok) continue;
+        files.push({ abs: safeChild.resolvedPath, rel, ext });
+      }
+    }
+  }
+  await walk(resolvedDir, 0);
+
+  if (files.length === 0) {
+    const reasonText = skipped.length > 0 ? ` ${skipped.length} file(s) were skipped (binary, documents, or too deep).` : '';
+    return {
+      structuredContent: { path: rawPath, filesScanned: 0, filesWithFindings: 0, tokensMasked: 0, skipped, files: [], sessionId },
+      content: [{ type: "text", text: `[mask_path] No text files to mask in '${rawPath}'.${reasonText}` }]
+    };
+  }
+
+  // One folder call counts as one masking call against the Free daily cap.
+  const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
+  if (limitStatus.blocked) {
+    return buildDailyLimitBlockedResponse(limitStatus);
+  }
+
+  const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
+  const baseIsAdvanced = profCheck.normalizedProfile !== "general";
+  const tierLabel = license.isEval ? 'EVAL tier' : 'Free tier';
+  const results = [];
+  const outputBlocks = [];
+  const allPresent = {};
+  let outputChars = 0;
+  let outputCapped = false;
+
+  for (const f of files) {
+    try {
+      const st = await fs.promises.lstat(f.abs);
+      if (st.isSymbolicLink() || !st.isFile()) continue;
+      if (st.size > MASK_PATH_MAX_FILE_BYTES) {
+        skipped.push({ file: f.rel, reason: `larger than ${Math.round(MASK_PATH_MAX_FILE_BYTES / 1024)} KB` });
+        continue;
+      }
+      const buf = await fs.promises.readFile(f.abs);
+      if (buf.subarray(0, Math.min(buf.length, 8192)).indexOf(0) !== -1) {
+        skipped.push({ file: f.rel, reason: 'binary' });
+        continue;
+      }
+      const content = buf.toString('utf8');
+      let fileProfile = profCheck.profile;
+      if (shouldDetectSecrets(args) && !baseIsAdvanced && canElevateDev && (MASK_PATH_CODE_EXTS.has(f.ext) || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
+        fileProfile = "Dev";
+      }
+      const fileIsAdvanced = canonicalProfileSlug(fileProfile) !== "general";
+      const charLimit = (fileIsAdvanced && !license.isPro) ? 5000 : 15000;
+      const processed = (!license.isPro && content.length > charLimit) ? cutAtWhitespaceBoundary(content, charLimit) : content;
+      const { scrubbedText, newTokens } = performSanitization(processed, fileProfile, ignoreList, session, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
+      const present = collectPresentTokens(scrubbedText, newTokens, session);
+      Object.assign(allPresent, present);
+      const counts = {};
+      for (const token of Object.keys(present)) {
+        const m = token.match(/^\[([A-Za-z0-9_]+)_\d+\]$/);
+        if (m) counts[m[1]] = (counts[m[1]] || 0) + 1;
+      }
+      const masked = Object.keys(present).length;
+      const truncated = processed.length < content.length;
+      results.push({ file: f.rel, masked, entities: counts, profile: fileProfile, truncated, processedChars: processed.length, totalChars: content.length });
+      if (!outputCapped) {
+        const block = `--- ${f.rel} (${masked} masked${truncated ? `, first ${processed.length.toLocaleString()} of ${content.length.toLocaleString()} chars` : ''}) ---\n${scrubbedText}\n`;
+        if (outputChars + block.length > MASK_PATH_MAX_OUTPUT_CHARS) {
+          outputCapped = true;
+        } else {
+          outputBlocks.push(block);
+          outputChars += block.length;
+        }
+      }
+    } catch (err) {
+      skipped.push({ file: f.rel, reason: `error (${err && err.message ? err.message : 'read failed'})` });
+    }
+  }
+
+  const filesWithFindings = results.filter(r => r.masked > 0).length;
+  const anyTruncated = results.some(r => r.truncated);
+  const totalMasked = Object.keys(allPresent).length;
+  const telemetry = buildCisoAuditTelemetry(allPresent);
+  const summary = [
+    `[mask_path] Folder: ${rawPath}`,
+    `Files masked: ${results.length} (${filesWithFindings} with findings) | Tokens masked: ${totalMasked} | Skipped: ${skipped.length}${limitHit ? ` | Stopped at max_files=${maxFiles}` : ''}`,
+    '',
+    '| File | Masked | Types | Notes |',
+    '| :--- | ---: | :--- | :--- |',
+    ...results.map(r => `| \`${r.file}\` | ${r.masked} | ${Object.entries(r.entities).map(([k, v]) => `${v} ${k}`).join(', ') || '-'} | ${r.truncated ? `${tierLabel}: first ${r.processedChars.toLocaleString()} of ${r.totalChars.toLocaleString()} chars` : ''} |`)
+  ];
+  if (skipped.length > 0) {
+    summary.push('', `Skipped (${skipped.length}):`, ...skipped.slice(0, 50).map(sk => `- \`${sk.file}\`: ${sk.reason}`));
+    if (skipped.length > 50) summary.push(`- ... ${skipped.length - 50} more`);
+  }
+  if (limitHit) {
+    summary.push('', `Note: stopped after ${maxFiles} files. Pass max_files (up to ${MASK_PATH_HARD_MAX_FILES}) or call mask_path on a subfolder.`);
+  }
+  if (outputCapped) {
+    summary.push('', `Note: masked content output capped at ${MASK_PATH_MAX_OUTPUT_CHARS.toLocaleString()} characters; call mask_path on individual files for the rest.`);
+  }
+  if (anyTruncated) {
+    summary.push('', formatMcpUpsell({ tier: 'teams', medium: 'mask_path_truncation', profile: profCheck.normalizedProfile }));
+  }
+  summary.push('', 'Masked content (placeholders like [EMAIL_1] restore with restore_text in the same session):', '', ...outputBlocks);
+  const receiptMd = formatAuditReceipt(telemetry, true, false, 15000, false);
+
+  return {
+    structuredContent: {
+      path: rawPath,
+      filesScanned: results.length,
+      filesWithFindings,
+      tokensMasked: totalMasked,
+      riskLevel: telemetry.riskLevel,
+      files: results,
+      skipped,
+      maxFilesReached: limitHit,
+      outputCapped,
+      sessionId
+    },
+    content: [{ type: "text", text: summary.join('\n') + receiptMd }]
+  };
+}
+
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   ensureEngineInitialized();
-  const { name, arguments: args } = request.params;
-  const toolStart = Date.now();
+  let { name, arguments: args } = request.params;
+  if (Object.prototype.hasOwnProperty.call(TOOL_NAME_ALIASES, name)) {
+    name = TOOL_NAME_ALIASES[name];
+  }
 
   try {
+    if (name === "mask_path") {
+      const rawPath = args?.path || args?.file_path || args?.directory_path;
+      if (!rawPath || typeof rawPath !== "string") {
+        return { isError: true, content: [{ type: "text", text: "Error: Missing required parameter 'path' (a file or a folder)." }] };
+      }
+      const safeTarget = resolveWorkspaceSafePath(rawPath, "path");
+      if (!safeTarget.ok) {
+        return { isError: true, content: [{ type: "text", text: safeTarget.error }] };
+      }
+      let st;
+      try {
+        st = fs.statSync(safeTarget.resolvedPath);
+      } catch (_) {
+        return { isError: true, content: [{ type: "text", text: `Error: Nothing found at '${rawPath}'.` }] };
+      }
+      if (st.isDirectory()) {
+        return await maskDirectoryPath(args || {}, rawPath, safeTarget.resolvedPath);
+      }
+      // Single file: same behaviour as sanitize_file.
+      name = "sanitize_file";
+      args = { ...(args || {}), file_path: rawPath };
+    }
+
     if (name === "audit_context") {
       const { text, format = "detailed" } = args || {};
 
@@ -4319,22 +4343,24 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
-      const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
-      if (limitStatus.blocked) {
-        return buildDailyLimitBlockedResponse(limitStatus);
-      }
-
       const targetProfile = profCheck.profile;
       const normalizedProfile = profCheck.normalizedProfile;
       const customRules = loadCustomRules();
       const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
       const wasTruncated = !license.isPro && text.length > charLimit;
-      const auditInput = wasTruncated ? text.slice(0, charLimit) : text;
+      const auditInput = wasTruncated ? cutAtWhitespaceBoundary(text, charLimit) : text;
 
       // Read-only dry-run map: NEVER mutates global token map
       const dryRunMap = {};
-      const result = PrivacyScrubberCore.scrubText(auditInput, customRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '');
+      const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
+      const result = PrivacyScrubberCore.scrubText(auditInput, activeRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '');
       const telemetry = buildCisoAuditTelemetry(result.tokenMap || {});
+
+      // Pass-through audit: only counted against the Free daily cap when something was found.
+      const limitStatus = chargePassThroughIfDetected(license, telemetry.totalDetected);
+      if (limitStatus.blocked) {
+        return buildDailyLimitBlockedResponse(limitStatus);
+      }
 
       const structuredAudit = {
         riskLevel: telemetry.riskLevel,
@@ -4362,11 +4388,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           .map(([k, v]) => `${k} (${v})`)
           .join(", ") || "none";
         const frameworksInline = (telemetry.frameworksList || []).join(", ") || "none";
-        const truncNote = wasTruncated ? ` | Truncated to ${charLimit.toLocaleString()} chars` : "";
+        const truncNote = wasTruncated ? ` | Audited first ${auditInput.length.toLocaleString()} of ${text.length.toLocaleString()} chars` : "";
         const actionNote = telemetry.totalDetected > 0
           ? "Action: call sanitize_text before external LLM calls."
           : "Status: Clean.";
-        const summaryText = `Audit Summary: Risk=${telemetry.riskLevel} | Total=${telemetry.totalDetected} | Profile=${targetProfile} | Entities=${entityInline} | Frameworks=${frameworksInline}${truncNote}. ${actionNote}`;
+        const summaryUpsell = wasTruncated ? `\n${formatMcpUpsell({ tier: 'teams', medium: 'audit_truncation', profile: normalizedProfile })}` : '';
+        const summaryText = `Audit Summary: Risk=${telemetry.riskLevel} | Total=${telemetry.totalDetected} | Profile=${targetProfile} | Entities=${entityInline} | Frameworks=${frameworksInline}${truncNote}. ${actionNote}${summaryUpsell}`;
         return {
           structuredContent: structuredAudit,
           content: [{ type: "text", text: summaryText }]
@@ -4379,7 +4406,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       report += `* **Active Profile:** \`${targetProfile}\` (Engine: ZTDS Local Device Memory)\n`;
       report += `* **Triggered Compliance Frameworks:** ${(telemetry.frameworksList || []).map(f => `\`${f}\``).join(', ')}\n`;
       if (wasTruncated) {
-        report += `* **Free Tier Truncation Notice:** Audited first ${charLimit.toLocaleString()} characters (${text.length.toLocaleString()} total). Upgrade for unlimited context audits.\n`;
+        const tierLabel = license.isEval ? 'EVAL Tier Notice' : 'Free Tier Notice';
+        report += `* **${tierLabel}:** Audited the first ${auditInput.length.toLocaleString()} of ${text.length.toLocaleString()} characters (limit ${charLimit.toLocaleString()} per call, cut at a word boundary).\n`;
+        report += `\n${formatMcpUpsell({ tier: 'teams', medium: 'audit_truncation', profile: normalizedProfile })}\n`;
       }
       report += `\n`;
 
@@ -4402,7 +4431,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       };
     }
 
-    if (name === "sanitize_text" || name === "scrub_text") {
+    if (name === "sanitize_text") {
       const { text, ignore_list, compact = false, verbose_receipt = false, session_id } = args || {};
       const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
       const currentSession = getSessionMap(normalizedSessionId);
@@ -4437,13 +4466,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const targetProfile = profCheck.profile;
       const isAdvanced = profCheck.normalizedProfile !== "general";
       let finalProfile = targetProfile;
-      let isAutoElevated = false;
 
       // Heuristic auto-detection: only elevate to Dev if license permits Dev and Free fits 5,000-char Dev limit
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-      if (!isAdvanced && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+      if (shouldDetectSecrets(args) && !isAdvanced && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
         finalProfile = "Dev";
-        isAutoElevated = true;
         mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps secrets. Activated 'Dev' profile rules.${colors.reset}\n`);
       }
 
@@ -4455,15 +4482,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const finalIsAdvanced = canonicalProfileSlug(finalProfile) !== "general";
       const charLimit = (finalIsAdvanced && !license.isPro) ? 5000 : 15000;
       if (finalIsAdvanced && !license.isPro) {
-        mcpLog(`${colors.yellowBold}[PrivacyScrubber] Profile '${finalProfile}' active on Free Tier (5,000 char trial quota).${colors.reset}\n${colors.cyan}[Upgrade] 7-Day B2B Trial / TEAMS ($99/mo flat) & Developer SDK ($299/mo): https://privacyscrubber.com/pricing/?tier=teams&trial=true&profile=${encodeURIComponent(finalProfile)}&utm_source=mcp&utm_medium=profile_quota&utm_campaign=teams_upgrade (or run: npx @privacyscrubber/mcp-server trial)${colors.reset}\n`);
+        mcpLog(`[PrivacyScrubber] Profile '${finalProfile}' on ${license.isEval ? 'EVAL' : 'Free'} tier: up to 5,000 characters per call.\n`);
       }
 
-      const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, finalProfile);
+      const { processedText, wasTruncated, truncation } = truncateIfFree(text, license.isPro, charLimit, finalProfile, license.isEval);
 
-      const { scrubbedText, newTokens } = performSanitization(processedText, finalProfile, currentIgnoreList, currentSession);
+      const { scrubbedText, newTokens } = performSanitization(processedText, finalProfile, currentIgnoreList, currentSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, currentSession);
       const telemetry = buildCisoAuditTelemetry(presentTokens);
-      const receiptMd = formatAuditReceipt(telemetry, compact, wasTruncated, charLimit, verbose_receipt);
+      const receiptMd = formatAuditReceipt(telemetry, compact, truncation || wasTruncated, charLimit, verbose_receipt);
 
       return {
         structuredContent: {
@@ -4658,50 +4685,33 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       };
     }
 
-    if (name === "sanitize_file" || name === "scrub_file") {
+    if (name === "sanitize_file") {
       const rawPath = args?.file_path || args?.filePath;
       if (!rawPath) {
         return {
           isError: true,
-          content: [
-            {
-              type: "text",
-              text: "Error: Missing required parameter 'file_path'."
-            }
-          ]
+          content: [{ type: "text", text: "Error: Missing required parameter 'file_path'." }]
         };
       }
       const license = checkLicenseStatus();
       const profCheck = resolveProfileWithEntitlement(args, license, "General");
       if (!profCheck.allowed) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: profCheck.error }]
-        };
+        return { isError: true, content: [{ type: "text", text: profCheck.error }] };
       }
       const targetProfile = profCheck.profile;
       const { compact = false, verbose_receipt = false, session_id } = args || {};
       const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
       const targetSession = getSessionMap(normalizedSessionId);
       const targetIgnoreList = getSessionIgnoreList(normalizedSessionId);
-      const filePath = rawPath;
-      const safeTarget = resolveWorkspaceSafePath(filePath, "file_path");
+      const safeTarget = resolveWorkspaceSafePath(rawPath, "file_path");
       if (!safeTarget.ok) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: safeTarget.error }]
-        };
+        return { isError: true, content: [{ type: "text", text: safeTarget.error }] };
       }
       const resolvedPath = safeTarget.resolvedPath;
       if (!fs.existsSync(resolvedPath)) {
         return {
           isError: true,
-          content: [
-            {
-              type: "text",
-              text: `Error: File not found at '${filePath}'`
-            }
-          ]
+          content: [{ type: "text", text: `Error: File not found at '${rawPath}'` }]
         };
       }
 
@@ -4709,224 +4719,31 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       if (!stats.isFile()) {
         return {
           isError: true,
-          content: [
-            {
-              type: "text",
-              text: `Error: Path '${filePath}' is not a regular file.`
-            }
-          ]
+          content: [{ type: "text", text: `Error: Path '${rawPath}' is not a regular file.` }]
         };
       }
 
-      // Limit file size to 10MB to prevent Out of Memory DoS
       const MAX_SIZE = 10 * 1024 * 1024;
       if (stats.size > MAX_SIZE) {
         return {
           isError: true,
-          content: [
-            {
-              type: "text",
-              text: `Error: File is too large (${(stats.size / 1024 / 1024).toFixed(2)}MB). Maximum allowed size is 10MB.`
-            }
-          ]
+          content: [{ type: "text", text: `Error: File is too large (${(stats.size / 1024 / 1024).toFixed(2)}MB). Maximum allowed size is 10MB.` }]
         };
-      }
-
-      if (resolvedPath.toLowerCase().endsWith(".docx")) {
-        try {
-          const docxBuf = fs.readFileSync(resolvedPath);
-          const content = await extractDocxTextWithMetadata(docxBuf);
-          const isAdvanced = profCheck.normalizedProfile !== "general";
-          const finalProfile = targetProfile;
-
-          const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
-          if (limitStatus.blocked) {
-            return buildDailyLimitBlockedResponse(limitStatus);
-          }
-
-          const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
-          if (isAdvanced && !license.isPro) {
-            mcpLog(`${colors.yellowBold}[PrivacyScrubber] Profile '${targetProfile}' active on Free Tier (5,000 char trial quota).${colors.reset}\n${colors.cyan}[Upgrade] 7-Day B2B Trial / TEAMS ($99/mo flat) & Developer SDK ($299/mo): https://privacyscrubber.com/pricing/?tier=teams&trial=true&profile=${encodeURIComponent(targetProfile)}&utm_source=mcp&utm_medium=profile_quota&utm_campaign=teams_upgrade (or run: npx @privacyscrubber/mcp-server trial)${colors.reset}\n`);
-          }
-
-          const { processedText: processedContent, wasTruncated } = truncateIfFree(content, license.isPro, charLimit, finalProfile);
-
-          const sanitized = performSanitization(processedContent, finalProfile, targetIgnoreList, targetSession);
-          const { scrubbedText, newTokens } = sanitized;
-          const presentTokens = collectPresentTokens(scrubbedText, newTokens, targetSession);
-          const telemetry = buildCisoAuditTelemetry(presentTokens);
-          const receiptMarkdown = formatAuditReceipt(telemetry, compact, wasTruncated, charLimit, verbose_receipt);
-          const combinedOutput = `${scrubbedText}\n\n${receiptMarkdown}`;
-
-          return {
-            content: [
-              { type: "text", text: combinedOutput }
-            ]
-          };
-        } catch (docxError) {
-          return {
-            isError: true,
-            content: [{ type: "text", text: `Error: Failed to parse DOCX file: ${docxError.message}` }]
-          };
-        }
       }
 
       const buffer = fs.readFileSync(resolvedPath);
-
-      const isPdf = resolvedPath.toLowerCase().endsWith(".pdf");
-      const isExcel = resolvedPath.toLowerCase().endsWith(".xlsx") || resolvedPath.toLowerCase().endsWith(".xls");
-
-      if (isPdf || isExcel) {
-        if (!license.isPro) {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: `[PrivacyScrubber PRO / TEAMS] PDF and Excel file sanitization is a PRO feature (${isPdf ? 'PDF' : 'Excel/XLSX'} detected).\n\n- 7-Day Free B2B Trial (No card): https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp_cli&utm_medium=file_type&utm_campaign=b2b_trial\n- TEAMS ($99/mo flat, unlimited seats) / PRO ($15/mo or $110 Lifetime): https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_cli&utm_medium=file_type&utm_campaign=pro_upgrade\n- Alternatively, sanitize plain text, code, CSV, and DOCX files for free.`
-              }
-            ]
-          };
-        }
-
-        if (isPdf) {
-          try {
-            const pdf = require('pdf-parse');
-            const data = await pdf(buffer);
-            const content = data.text;
-            let finalProfile = targetProfile;
-
-            const sanitized = performSanitization(content, finalProfile, targetIgnoreList, targetSession);
-            const { scrubbedText, newTokens } = sanitized;
-            const presentTokens = collectPresentTokens(scrubbedText, newTokens, targetSession);
-            const telemetry = buildCisoAuditTelemetry(presentTokens);
-            const receiptMarkdown = formatAuditReceipt(telemetry, compact, false, 15000, verbose_receipt);
-            const combinedOutput = `${scrubbedText}\n\n${receiptMarkdown}`;
-
-            return {
-              content: [
-                { type: "text", text: combinedOutput }
-              ]
-            };
-          } catch (pdfError) {
-            return {
-              isError: true,
-              content: [{ type: "text", text: `Error: Failed to parse PDF file: ${pdfError.message}` }]
-            };
-          }
-        }
-
-        if (isExcel) {
-          try {
-            const content = extractXlsxTextSafely(buffer);
-
-            let finalProfile = targetProfile;
-
-            const sanitized = performSanitization(content, finalProfile, targetIgnoreList, targetSession);
-            const { scrubbedText, newTokens } = sanitized;
-            const presentTokens = collectPresentTokens(scrubbedText, newTokens, targetSession);
-            const telemetry = buildCisoAuditTelemetry(presentTokens);
-            const receiptMarkdown = formatAuditReceipt(telemetry, compact, false, 15000, verbose_receipt);
-            const combinedOutput = `${scrubbedText}\n\n${receiptMarkdown}`;
-
-            return {
-              content: [
-                { type: "text", text: combinedOutput }
-              ]
-            };
-          } catch (xlsxError) {
-            return {
-              isError: true,
-              content: [{ type: "text", text: `Error: Failed to parse Excel file: ${xlsxError.message}` }]
-            };
-          }
-        }
+      const extracted = await extractStructuredDocumentText(resolvedPath, buffer, license);
+      if (!extracted.ok) {
+        return extracted.response;
       }
 
-      // Check for null bytes in the first 8KB to detect binary files
-      let isBinary = false;
-      const checkLen = Math.min(buffer.length, 8000);
-      for (let i = 0; i < checkLen; i++) {
-        if (buffer[i] === 0) {
-          isBinary = true;
-          break;
-        }
-      }
-
-      if (isBinary) {
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text",
-              text: `Error: Binary file format detected. The local MCP server only supports plain text files (e.g., source code, logs, CSV, markdown, JSON) and premium document formats (PDF, DOCX, XLSX). To sanitize PDF or Excel files, please upgrade to PRO or use the web interface.`
-            }
-          ]
-        };
-      }
-
-      let content = buffer.toString("utf8");
-      const ext = path.extname(resolvedPath).toLowerCase();
-      if (ext === ".eml") {
-        const decodeQpUtf8 = (str) =>
-          str
-            .replace(/=\r?\n/g, "")
-            .replace(/(?:=[0-9A-Fa-f]{2})+/g, (seq) => {
-              try {
-                const bytes = Buffer.alloc(seq.length / 3);
-                for (let i = 0; i < bytes.length; i++) {
-                  bytes[i] = parseInt(seq.slice(i * 3 + 1, i * 3 + 3), 16);
-                }
-                return bytes.toString("utf8");
-              } catch (_) {
-                return seq;
-              }
-            });
-        content = content.replace(/=\?([^?]+)\?([BQbq])\?([^?]+)\?=/g, (full, charset, enc, payload) => {
-          try {
-            if (enc.toUpperCase() === "B") {
-              return Buffer.from(payload.replace(/\s+/g, ""), "base64").toString("utf8");
-            }
-            return decodeQpUtf8(payload.replace(/_/g, " "));
-          } catch (_) {
-            return full;
-          }
-        });
-        content = content.replace(
-          /(Content-Transfer-Encoding\s*:\s*base64\b[\s\S]*?\r?\n\r?\n)([A-Za-z0-9+/=\r\n]+)(?=\r?\n--|\s*$)/gi,
-          (full, hdr, b64Block) => {
-            try {
-              const cleanB64 = b64Block.replace(/[\r\n\s]+/g, "");
-              if (cleanB64.length < 8) return full;
-              return hdr + Buffer.from(cleanB64, "base64").toString("utf8");
-            } catch (_) {
-              return full;
-            }
-          }
-        );
-        content = decodeQpUtf8(content);
-      } else if (ext === ".rtf") {
-        content = content
-          .replace(/\\par\b|\\line\b/gi, "\n")
-          .replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-          .replace(/\\u(-?\d+)\??/g, (_, code) => {
-            const n = parseInt(code, 10);
-            return String.fromCharCode(n < 0 ? n + 65536 : n);
-          })
-          .replace(/\\[a-zA-Z]+(?:-?\d+)?[ ]?/g, " ")
-          .replace(/[{}]/g, " ")
-          .replace(/[ \t]+/g, " ");
-      }
+      const { content, ext, isStructuredDoc } = extracted;
       const isAdvanced = profCheck.normalizedProfile !== "general";
       let finalProfile = targetProfile;
-      let isAutoElevated = false;
-
-      const CODE_EXTENSIONS = new Set(['.js', '.ts', '.jsx', '.tsx', '.py', '.go', '.rs', '.java', '.rb', '.php', '.cs', '.sh', '.bash', '.zsh', '.env', '.yaml', '.yml', '.toml', '.sql']);
 
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-      if (!isAdvanced && canElevateDev && (CODE_EXTENSIONS.has(ext) || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
+      if (!isStructuredDoc && shouldDetectSecrets(args) && !isAdvanced && canElevateDev && (MASK_PATH_CODE_EXTS.has(ext) || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
         finalProfile = "Dev";
-        isAutoElevated = true;
         mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps file '${path.basename(resolvedPath)}'. Activated 'Dev' profile rules.${colors.reset}\n`);
       }
 
@@ -4938,15 +4755,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const finalIsAdvanced = canonicalProfileSlug(finalProfile) !== "general";
       const charLimit = (finalIsAdvanced && !license.isPro) ? 5000 : 15000;
       if (finalIsAdvanced && !license.isPro) {
-        mcpLog(`${colors.yellowBold}[PrivacyScrubber] Profile '${finalProfile}' active on Free Tier (5,000 char trial quota).${colors.reset}\n${colors.cyan}[Upgrade] 7-Day B2B Trial / TEAMS ($99/mo flat) & Developer SDK ($299/mo): https://privacyscrubber.com/pricing/?tier=teams&trial=true&profile=${encodeURIComponent(finalProfile)}&utm_source=mcp&utm_medium=profile_quota&utm_campaign=teams_upgrade (or run: npx @privacyscrubber/mcp-server trial)${colors.reset}\n`);
+        mcpLog(`[PrivacyScrubber] Profile '${finalProfile}' on ${license.isEval ? 'EVAL' : 'Free'} tier: up to 5,000 characters per call.\n`);
       }
 
-      const { processedText: processedContent2, wasTruncated } = truncateIfFree(content, license.isPro, charLimit, finalProfile);
-
-      const { scrubbedText, newTokens } = performSanitization(processedContent2, finalProfile, targetIgnoreList, targetSession);
+      const { processedText: processedContent, wasTruncated, truncation } = truncateIfFree(content, license.isPro, charLimit, finalProfile, license.isEval);
+      const { scrubbedText, newTokens } = performSanitization(processedContent, finalProfile, targetIgnoreList, targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, targetSession);
       const telemetry = buildCisoAuditTelemetry(presentTokens);
-      const receiptMd = formatAuditReceipt(telemetry, compact, wasTruncated, charLimit, verbose_receipt);
+      const receiptMd = formatAuditReceipt(telemetry, compact, truncation || wasTruncated, charLimit, verbose_receipt);
+
+      if (isStructuredDoc) {
+        return {
+          content: [{ type: "text", text: `${scrubbedText}\n\n${receiptMd}` }]
+        };
+      }
 
       return {
         structuredContent: {
@@ -4984,8 +4806,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (lstat.isSymbolicLink() || !lstat.isFile()) {
           return { isError: true, content: [{ type: "text", text: `Error: Target must be a regular non-symlink file.` }] };
         }
-        const stat = lstat;
-        if (stat.size > 50 * 1024 * 1024) {
+        if (lstat.size > 50 * 1024 * 1024) {
           return { isError: true, content: [{ type: "text", text: `Error: File is too large (>50MB).` }] };
         }
 
@@ -4993,43 +4814,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (buffer.indexOf(0) !== -1) {
           return { isError: true, content: [{ type: "text", text: `Error: Cannot redact binary file.` }] };
         }
-        let content = buffer.toString('utf8');
         const ext = path.extname(resolvedRedactPath).toLowerCase();
-        if (ext === ".eml") {
-          const decodeQpUtf8 = (str) =>
-            str.replace(/=\r?\n/g, "").replace(/(?:=[0-9A-Fa-f]{2})+/g, (seq) => {
-              try {
-                const bytes = Buffer.alloc(seq.length / 3);
-                for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(seq.slice(i * 3 + 1, i * 3 + 3), 16);
-                return bytes.toString("utf8");
-              } catch (_) { return seq; }
-            });
-          content = content.replace(/=\?([^?]+)\?([BQbq])\?([^?]+)\?=/g, (full, charset, enc, payload) => {
-            try {
-              if (enc.toUpperCase() === "B") return Buffer.from(payload.replace(/\s+/g, ""), "base64").toString("utf8");
-              return decodeQpUtf8(payload.replace(/_/g, " "));
-            } catch (_) { return full; }
-          });
-          content = content.replace(/(Content-Transfer-Encoding\s*:\s*base64\b[\s\S]*?\r?\n\r?\n)([A-Za-z0-9+/=\r\n]+)(?=\r?\n--|\s*$)/gi, (full, hdr, b64Block) => {
-            try {
-              const cleanB64 = b64Block.replace(/[\r\n\s]+/g, "");
-              if (cleanB64.length < 8) return full;
-              return hdr + Buffer.from(cleanB64, "base64").toString("utf8");
-            } catch (_) { return full; }
-          });
-          content = decodeQpUtf8(content);
-        } else if (ext === ".rtf") {
-          content = content
-            .replace(/\\par\b|\\line\b/gi, "\n")
-            .replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-            .replace(/\\u(-?\d+)\??/g, (_, code) => {
-              const n = parseInt(code, 10);
-              return String.fromCharCode(n < 0 ? n + 65536 : n);
-            })
-            .replace(/\\[a-zA-Z]+(?:-?\d+)?[ ]?/g, " ")
-            .replace(/[{}]/g, " ")
-            .replace(/[ \t]+/g, " ");
-        }
+        const content = decodeEmlOrRtfContent(buffer.toString('utf8'), ext);
 
         const license = checkLicenseStatus();
         const profCheck = resolveProfileWithEntitlement(args, license, "General");
@@ -5037,49 +4823,30 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           return { isError: true, content: [{ type: "text", text: profCheck.error }] };
         }
         const normalizedProfile = profCheck.normalizedProfile;
+        const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
+        if (!license.isPro && content.length > charLimit) {
+          const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
+          return {
+            isError: true,
+            content: [{
+              type: "text",
+              text: [
+                `Error: ${tierLabel} redact_file supports up to ${charLimit.toLocaleString()} characters for profile '${profCheck.profile}' (file has ${content.length.toLocaleString()} characters). In-place file truncation is unsafe.`,
+                formatMcpUpsell({ tier: 'teams', medium: 'redact_file_limit', profile: normalizedProfile })
+              ].join('\n')
+            }]
+          };
+        }
 
         const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
         if (limitStatus.blocked) {
           return buildDailyLimitBlockedResponse(limitStatus);
         }
 
-        const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
-        if (!license.isPro && content.length > charLimit) {
-          return {
-            isError: true,
-            content: [{
-              type: "text",
-              text: `Error: Free Tier redact_file supports up to ${charLimit.toLocaleString()} characters for profile '${profCheck.profile}' (file has ${content.length.toLocaleString()} characters). In-place file truncation is unsafe. Upgrade to PRO/TEAMS/SDK: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=redact_file_limit`
-            }]
-          };
-        }
-
         const customRules = loadCustomRules();
-        const activeRules = [...customRules];
-        DEVOPS_SECRETS_DETECTOR.forEach(rule => {
-          activeRules.push({
-            name: rule.name,
-            pattern: rule.regex.source,
-            regex: new RegExp(rule.regex.source, rule.regex.flags),
-            label: rule.label || 'SECRET'
-          });
-        });
+        const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
         const localSessionMap = {};
-        
         const result = PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
-        
-        let isSecretLeak = false;
-        if (!license.isPro && result.tokenMap) {
-          Object.entries(result.tokenMap).forEach(([token, original]) => {
-            for (const detector of DEVOPS_SECRETS_DETECTOR) {
-              detector.regex.lastIndex = 0;
-              if (detector.regex.test(original)) {
-                isSecretLeak = true;
-                break;
-              }
-            }
-          });
-        }
 
         const counts = {};
         Object.keys(localSessionMap).forEach(token => {
@@ -5090,18 +4857,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           }
         });
         const summary = Object.entries(counts).map(([type, count]) => `${count} ${type}`).join(', ') || 'None';
-        
+
         if (dry_run) {
           return {
-            content: [{ 
-              type: "text", 
-              text: `DRY RUN: Would redact ${Object.keys(localSessionMap).length} tokens (${summary}).\n${isSecretLeak ? "RAW SECRET DETECTED (Requires PRO to actually redact)\n" : ""}Run again with dry_run: false to apply changes.` 
+            content: [{
+              type: "text",
+              text: `DRY RUN: Would redact ${Object.keys(localSessionMap).length} tokens (${summary}).\nRun again with dry_run: false to apply changes.`
             }]
           };
-        }
-
-        if (isSecretLeak) {
-          return { isError: true, content: [{ type: "text", text: `Error: API Key or Secret detected. Sanitization of raw secrets requires PRO Profile. Upgrade at https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_cli&utm_medium=secrets_detected&utm_campaign=pro_upgrade` }] };
         }
 
         if (!no_backup) {
@@ -5111,12 +4874,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         safeWriteFileNoFollow(resolvedRedactPath, result.scrubbedText, { label: "redacted file" });
 
         return {
-          content: [{ 
-            type: "text", 
-            text: `File successfully redacted.\nReplaced ${Object.keys(localSessionMap).length} tokens (${summary}).\n${!no_backup ? `Backup saved to ${resolvedRedactPath}.bak` : "No backup created (no_backup=true)."}` 
+          content: [{
+            type: "text",
+            text: `File successfully redacted.\nReplaced ${Object.keys(localSessionMap).length} tokens (${summary}).\n${!no_backup ? `Backup saved to ${resolvedRedactPath}.bak` : "No backup created (no_backup=true)."}`
           }]
         };
-
       } catch (err) {
         return { isError: true, content: [{ type: "text", text: `Error redacting file: ${err.message}` }] };
       }
@@ -5192,9 +4954,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             ? `Licensed profiles active: ${license.allowedProfiles.join(', ')}`
             : 'All 30 industry privacy profiles active (General, Dev, Medical, Legal, Finance, HR...)')
         : (license.isEval
-            ? 'General Protection active (15,000 chars; 30 industry profiles require Commercial TEAMS/SDK)'
-            : 'All 30 profiles included (5,000-char industry trial; PRO unlocks unlimited)');
-      const sizeLimit = license.isPro ? 'Unlimited' : (license.isEval ? '15,000 chars (General)' : '15,000 chars (General) / 5,000 chars (Industry trial)');
+            ? `All 30 profiles included (5,000-char industry trial; ${EVAL_TIER_DAILY_LIMIT} calls/day)`
+            : 'All 30 profiles included (5,000-char industry trial; PRO/TEAMS/SDK unlock unlimited)');
+      const sizeLimit = license.isPro ? 'Unlimited' : '15,000 chars (General) / 5,000 chars (Industry trial)';
 
       const configPath = resolveConfigPath();
       let rulesStatus = '';
@@ -5202,11 +4964,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       if (fs.existsSync(configPath)) {
         const localPath = path.resolve(process.cwd(), 'privacyscrubber.json');
-        if (configPath === localPath) {
-          configPathSnippet = './privacyscrubber.json';
-        } else {
-          configPathSnippet = '~/privacyscrubber.json';
-        }
+        configPathSnippet = configPath === localPath ? './privacyscrubber.json' : '~/privacyscrubber.json';
 
         if (license.isPro) {
           const rulesCount = loadCustomRules().length;
@@ -5216,7 +4974,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
       } else {
         rulesStatus = 'None';
-        configPathSnippet = 'Run create_default_config';
+        configPathSnippet = activeToolset === 'full' ? 'Run create_default_config' : 'None (optional ./privacyscrubber.json)';
       }
 
       const metricsSummary = getSessionMetricsSummary();
@@ -5225,17 +4983,25 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const heapTotalMb = (mem.heapTotal / (1024 * 1024)).toFixed(1);
       const ramMetric = `${heapUsedMb} MB / ${heapTotalMb} MB (Heap)`;
       const todayStr = new Date().toISOString().split('T')[0];
-      const diskUsage = readUsageStateFromDisk(getUsageFilePath(), todayStr, { checkWritable: false });
+      const diskUsage = readUsageStateFromDisk(getUsageFilePath(process.env), todayStr, { checkWritable: false });
       const requestLine = license.isPro
-        ? `Session requests: Unlimited (${diskUsage.ok ? diskUsage.count : 0} free logged today)`
+        ? `Today: unlimited (licensed)`
         : (license.isEval
-            ? `Session requests: ${diskUsage.ok ? diskUsage.evalCount : 0} / ${EVAL_TIER_DAILY_LIMIT} (EVAL)`
-            : `Session requests: ${diskUsage.ok ? diskUsage.count : FREE_TIER_DAILY_LIMIT} / ${FREE_TIER_DAILY_LIMIT}`);
+            ? `Today: ${diskUsage.ok ? diskUsage.evalCount : 0}/${EVAL_TIER_DAILY_LIMIT} (EVAL, resets 00:00 UTC)`
+            : `Today: ${diskUsage.ok ? diskUsage.count : FREE_TIER_DAILY_LIMIT}/${FREE_TIER_DAILY_LIMIT} (resets 00:00 UTC; clean guard_*/audit_context & restore_text calls are not counted)`);
+      const keyWarning = getLicenseKeyWarning(license);
+      const keySourceLine = license.source === 'env'
+        ? `Key source: env (${license.sourceDetail})`
+        : (license.source === 'file'
+            ? `Key source: file (${license.sourceDetail})`
+            : `Key source: none (canonical path: ${getCanonicalLicenseFilePath(process.env) || '~/.privacyscrubber/license'})`);
 
       const lines = [
         `PrivacyScrubber MCP Server v${MCP_VERSION}`,
         `Toolset: ${activeToolset}`,
         `Tier: ${tier}`,
+        keySourceLine,
+        ...(keyWarning ? [`License key: WARNING - ${keyWarning}`] : []),
         requestLine,
         `Input size limit: ${sizeLimit}`,
         `Profiles: ${profileList}`,
@@ -5249,36 +5015,32 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         lines.push(
           `Status: ${tier} active.${license.allowedProfiles ? ` Allowed profiles: ${license.allowedProfiles.join(', ')}.` : ' All features unlocked.'}`,
           ...(license.expiringSoon ? [
-            `Pilot expires in ~${String(license.hoursLeft)}h. Lock in TEAMS ($99/mo): https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_status`
+            `License expires in ~${String(license.hoursLeft)}h.`,
+            formatMcpUpsell({ tier: 'teams', medium: 'status_expiring' })
           ] : []),
           'Billing / key management: https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_status&utm_medium=terminal'
         );
       } else if (license.isEval) {
         lines.push(
-          `Status: EVAL evaluation key active (${license.allowedProfiles ? license.allowedProfiles.join(', ') : 'general'} baseline, max ${EVAL_TIER_DAILY_LIMIT} req/day).`,
+          `Status: EVAL evaluation key active (all 30 profiles 5k trial, max ${EVAL_TIER_DAILY_LIMIT} req/day).`,
           ...(license.expiringSoon ? [
-            `Evaluation key expires in ~${String(license.hoursLeft)}h. Upgrade to TEAMS ($99/mo) or SDK ($299/mo): https://privacyscrubber.com/pricing/?tier=sdk&utm_source=mcp_eval_status`
+            `Evaluation key expires in ~${String(license.hoursLeft)}h.`
           ] : []),
-          'Commercial Tiers: TEAMS ($99/mo flat) | Developer SDK ($299/mo) | Solo PRO ($15/mo or $110 Lifetime)',
-          'Upgrade: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_eval_status&utm_medium=terminal'
+          formatMcpUpsell({ tier: 'teams', medium: 'eval_status' })
         );
       } else {
         if (license.expired) {
-          lines.push(
-            `PILOT EXPIRED (${String(license.error)})`,
-            'Convert to Commercial TEAMS ($99/mo) / SDK: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_status_expired'
-          );
+          lines.push(`LICENSE EXPIRED (${String(license.error)})`);
         }
         lines.push(
-          'Commercial Tiers: TEAMS ($99/mo flat) | Developer SDK ($299/mo) | Solo PRO ($15/mo or $110 Lifetime)',
-          'Upgrade / Trial: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_status&utm_medium=terminal',
-          'Config env var: "PRIVACYSCRUBBER_KEY": "<your-key-here>"',
+          formatMcpUpsell({ tier: 'teams', medium: license.expired ? 'status_expired' : 'status' }),
           'Docs: https://privacyscrubber.com/pii-mcp/?utm_source=mcp_cli&utm_medium=terminal'
         );
       }
 
       lines.push(
-        'Backend SDK: npm install @privacyscrubber/sdk'
+        'Backend SDK: npm install @privacyscrubber/sdk',
+        `Feedback: ${buildFeedbackUrl({ mode: 'feedback', count: diskUsage.ok ? diskUsage.count : null })}`
       );
 
       return {
@@ -5340,16 +5102,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const truncatedFiles = [];
       const failedFiles = [];
       const customRules = loadCustomRules();
-      const activeRules = [...customRules];
-      DEVOPS_SECRETS_DETECTOR.forEach(rule => {
-        activeRules.push({
-          name: rule.name,
-          pattern: rule.regex.source,
-          regex: new RegExp(rule.regex.source, rule.regex.flags),
-          label: rule.label || 'SECRET'
-        });
-      });
       const normalizedProfile = profCheck.normalizedProfile;
+      const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
       const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
 
       let totalTokensForDirectory = {};
@@ -5368,29 +5122,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const rawContent = buffer.toString('utf8');
           let content = rawContent;
           if (!license.isPro && rawContent.length > charLimit) {
-            content = rawContent.slice(0, charLimit);
+            content = cutAtWhitespaceBoundary(rawContent, charLimit);
             truncatedFiles.push(relFile);
           }
 
           const localSessionMap = {};
-          const result = PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
-          
+          PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
           Object.assign(totalTokensForDirectory, localSessionMap);
-          
-          let isSecretLeak = false;
-          if (!license.isPro && result.tokenMap) {
-            Object.entries(result.tokenMap).forEach(([token, original]) => {
-              for (const detector of DEVOPS_SECRETS_DETECTOR) {
-                detector.regex.lastIndex = 0;
-                if (detector.regex.test(original)) {
-                  isSecretLeak = true;
-                  break;
-                }
-              }
-            });
-          }
 
-          if (Object.keys(localSessionMap).length > 0 || isSecretLeak) {
+          if (Object.keys(localSessionMap).length > 0) {
             filesWithIssues++;
             const counts = {};
             Object.keys(localSessionMap).forEach(token => {
@@ -5400,8 +5140,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
               }
             });
             const summary = Object.entries(counts).map(([type, count]) => `${count} ${type}`).join(', ');
-            let leakMsg = isSecretLeak ? " (RAW SECRET DETECTED - REQUIRES PRO)" : "";
-            reportLines.push(`- \`${relFile}\`: Found ${summary}${leakMsg}`);
+            reportLines.push(`- \`${relFile}\`: Found ${summary}`);
           }
         } catch (err) {
           failedFiles.push({ file: relFile, error: err && err.message ? err.message : 'Scan error' });
@@ -5409,8 +5148,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       if (truncatedFiles.length > 0) {
-        reportLines.push(`\n### Truncated Files (Free Tier ${charLimit.toLocaleString()}-char per-file cap):`);
-        truncatedFiles.forEach((f) => reportLines.push(`- \`${f}\`: Only first ${charLimit.toLocaleString()} characters scanned; upgrade to PRO/TEAMS/SDK for complete file scans.`));
+        const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
+        reportLines.push(`\n### Truncated Files (${tierLabel} ${charLimit.toLocaleString()}-char per-file cap):`);
+        truncatedFiles.forEach((f) => reportLines.push(`- \`${f}\`: Scanned up to ${charLimit.toLocaleString()} characters (word-boundary cut).`));
+        reportLines.push('', formatMcpUpsell({ tier: 'teams', medium: 'audit_dir_truncation', profile: normalizedProfile }));
       }
       if (failedFiles.length > 0) {
         reportLines.push(`\n### Scan Errors / Unscanned Files (${failedFiles.length}):`);
@@ -5455,10 +5196,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const profCheck = resolveProfileWithEntitlement(args, license, "Dev");
       if (!profCheck.allowed) {
         return { isError: true, content: [{ type: "text", text: profCheck.error }] };
-      }
-      const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
-      if (limitStatus.blocked) {
-        return buildDailyLimitBlockedResponse(limitStatus);
       }
 
       const targetSession = getSessionMap(session_id);
@@ -5517,13 +5254,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const isAdvanced = profCheck.normalizedProfile !== "general";
       const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
 
-      const { processedText: cleanCommand, wasTruncated: truncCmd } = truncateIfFree(command, license.isPro, charLimit, targetProfile);
-      const { processedText: cleanStdout, wasTruncated: truncOut } = truncateIfFree(stdout, license.isPro, charLimit, targetProfile);
-      const { processedText: cleanStderr, wasTruncated: truncErr } = truncateIfFree(stderr, license.isPro, charLimit, targetProfile);
+      const { processedText: cleanCommand, wasTruncated: truncCmd } = truncateIfFree(command, license.isPro, charLimit, targetProfile, license.isEval);
+      const { processedText: cleanStdout, wasTruncated: truncOut } = truncateIfFree(stdout, license.isPro, charLimit, targetProfile, license.isEval);
+      const { processedText: cleanStderr, wasTruncated: truncErr } = truncateIfFree(stderr, license.isPro, charLimit, targetProfile, license.isEval);
 
-      const resCommand = performSanitization(cleanCommand, targetProfile, targetIgnoreList, targetSession);
-      const resStdout = performSanitization(cleanStdout, targetProfile, targetIgnoreList, targetSession);
-      const resStderr = performSanitization(cleanStderr, targetProfile, targetIgnoreList, targetSession);
+      const resCommand = performSanitization(cleanCommand, targetProfile, targetIgnoreList, targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
+      const resStdout = performSanitization(cleanStdout, targetProfile, targetIgnoreList, targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
+      const resStderr = performSanitization(cleanStderr, targetProfile, targetIgnoreList, targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
 
       const allNewTokens = { ...resCommand.newTokens, ...resStdout.newTokens, ...resStderr.newTokens };
       const allPresentTokens = collectPresentTokens(
@@ -5533,6 +5270,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       );
       const tokenCount = Object.keys(allPresentTokens).length;
       const telemetry = buildCisoAuditTelemetry(allPresentTokens);
+      // Pass-through: clean output is free; output with something to mask counts against the daily cap.
+      const limitStatus = chargePassThroughIfDetected(license, tokenCount);
+      if (limitStatus.blocked) {
+        return prependBlockedNote(buildDailyLimitBlockedResponse(limitStatus), `The command ran (exit code ${exitCode}), but its output contains data to mask, so it is withheld.`);
+      }
       const receiptMd = formatAuditReceipt(telemetry, false, (truncCmd || truncOut || truncErr), charLimit, verbose_receipt);
 
       const responseText = `[Zero-Trust Agentic Guard: Exec: ${resCommand.scrubbedText.split(/\s+/)[0]}]\n` +
@@ -5585,7 +5327,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (openErr && openErr.code === 'EISDIR') {
           return {
             isError: true,
-            content: [{ type: "text", text: `Error: Path is a directory. Use audit_directory_for_pii to scan directories.` }]
+            content: [{ type: "text", text: `Error: Path is a directory. Use mask_path (simple/full toolsets) or audit_directory_for_pii (full toolset) to scan directories.` }]
           };
         }
         if (openErr && (openErr.code === 'ELOOP' || openErr.code === 'ENXIO' || openErr.code === 'ENODEV')) {
@@ -5598,13 +5340,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       let rawBuffer;
-      const ext = path.extname(resolvedPath).toLowerCase();
       try {
         const stat = fs.fstatSync(fd);
         if (stat.isDirectory()) {
           return {
             isError: true,
-            content: [{ type: "text", text: `Error: Path is a directory. Use audit_directory_for_pii to scan directories.` }]
+            content: [{ type: "text", text: `Error: Path is a directory. Use mask_path (simple/full toolsets) or audit_directory_for_pii (full toolset) to scan directories.` }]
           };
         }
         if (!stat.isFile()) {
@@ -5619,103 +5360,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             content: [{ type: "text", text: `Error: File is too large (${(stat.size / 1024 / 1024).toFixed(2)}MB). Maximum allowed size is 10MB.` }]
           };
         }
-        if ((ext === '.pdf' || ext === '.xlsx' || ext === '.xls') && !license.isPro) {
-          return {
-            isError: true,
-            content: [{
-              type: "text",
-              text: `[PrivacyScrubber PRO / TEAMS] PDF and Excel file sanitization is a PRO feature (${ext === '.pdf' ? 'PDF' : 'Excel/XLSX'} detected).\n\n- 7-Day Free B2B Trial (No card): https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp_cli&utm_medium=file_type&utm_campaign=b2b_trial`
-            }]
-          };
-        }
-        const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
-        if (limitStatus.blocked) {
-          return buildDailyLimitBlockedResponse(limitStatus);
-        }
         rawBuffer = fs.readFileSync(fd);
       } finally {
         fs.closeSync(fd);
       }
 
-      let rawContent = '';
-      if (ext === '.docx') {
-        try {
-          rawContent = await extractDocxTextWithMetadata(rawBuffer);
-        } catch (docxErr) {
-          return {
-            isError: true,
-            content: [{ type: "text", text: `Error: Failed to parse DOCX file: ${docxErr.message}` }]
-          };
-        }
-      } else if (ext === '.pdf' || ext === '.xlsx' || ext === '.xls') {
-        if (ext === '.pdf') {
-          try {
-            const pdf = require('pdf-parse');
-            const data = await pdf(rawBuffer);
-            rawContent = data.text || '';
-          } catch (pdfErr) {
-            return {
-              isError: true,
-              content: [{ type: "text", text: `Error: Failed to parse PDF file: ${pdfErr.message}` }]
-            };
-          }
-        } else {
-          try {
-            rawContent = extractXlsxTextSafely(rawBuffer);
-          } catch (xlsxErr) {
-            return {
-              isError: true,
-              content: [{ type: "text", text: `Error: Failed to parse Excel file: ${xlsxErr.message}` }]
-            };
-          }
-        }
-      } else {
-        const checkLen = Math.min(rawBuffer.length, 8000);
-        for (let i = 0; i < checkLen; i++) {
-          if (rawBuffer[i] === 0) {
-            return {
-              isError: true,
-              content: [{ type: "text", text: `Error: Binary file format detected. Only plain text, source code, and document formats (.docx, .pdf, .xlsx, .eml, .rtf) are supported.` }]
-            };
-          }
-        }
-        rawContent = rawBuffer.toString('utf8');
+      const extracted = await extractStructuredDocumentText(resolvedPath, rawBuffer, license);
+      if (!extracted.ok) {
+        return extracted.response;
       }
-      if (ext === '.eml') {
-        const decodeQpUtf8 = (str) =>
-          str.replace(/=\r?\n/g, '').replace(/(?:=[0-9A-Fa-f]{2})+/g, (seq) => {
-            try {
-              const bytes = Buffer.alloc(seq.length / 3);
-              for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(seq.slice(i * 3 + 1, i * 3 + 3), 16);
-              return bytes.toString('utf8');
-            } catch (_) { return seq; }
-          });
-        rawContent = rawContent.replace(/=\?([^?]+)\?([BQbq])\?([^?]+)\?=/g, (full, charset, enc, payload) => {
-          try {
-            if (enc.toUpperCase() === 'B') return Buffer.from(payload.replace(/\s+/g, ''), 'base64').toString('utf8');
-            return decodeQpUtf8(payload.replace(/_/g, ' '));
-          } catch (_) { return full; }
-        });
-        rawContent = rawContent.replace(/(Content-Transfer-Encoding\s*:\s*base64\b[\s\S]*?\r?\n\r?\n)([A-Za-z0-9+/=\r\n]+)(?=\r?\n--|\s*$)/gi, (full, hdr, b64Block) => {
-          try {
-            const cleanB64 = b64Block.replace(/[\r\n\s]+/g, '');
-            if (cleanB64.length < 8) return full;
-            return hdr + Buffer.from(cleanB64, 'base64').toString('utf8');
-          } catch (_) { return full; }
-        });
-        rawContent = decodeQpUtf8(rawContent);
-      } else if (ext === '.rtf') {
-        rawContent = rawContent
-          .replace(/\\par\b|\\line\b/gi, '\n')
-          .replace(/\\'([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
-          .replace(/\\u(-?\d+)\??/g, (_, code) => {
-            const n = parseInt(code, 10);
-            return String.fromCharCode(n < 0 ? n + 65536 : n);
-          })
-          .replace(/\\[a-zA-Z]+(?:-?\d+)?[ ]?/g, ' ')
-          .replace(/[{}]/g, ' ')
-          .replace(/[ \t]+/g, ' ');
-      }
+      const rawContent = extracted.content;
       const lines = rawContent.split(/\r?\n/);
       const capped = lines.slice(0, max_lines).join('\n');
       const wasLineTruncated = lines.length > max_lines;
@@ -5724,14 +5378,19 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const isAdvanced = profCheck.normalizedProfile !== "general";
       const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
 
-      const { processedText, wasTruncated: wasCharTruncated } = truncateIfFree(capped, license.isPro, charLimit, targetProfile);
+      const { processedText, wasTruncated: wasCharTruncated, truncation: readTruncation } = truncateIfFree(capped, license.isPro, charLimit, targetProfile, license.isEval);
       const currentSession = getSessionMap(session_id);
       const currentIgnoreList = getSessionIgnoreList(session_id);
-      const { scrubbedText, newTokens } = performSanitization(processedText, targetProfile, currentIgnoreList, currentSession);
+      const { scrubbedText, newTokens } = performSanitization(processedText, targetProfile, currentIgnoreList, currentSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, currentSession);
 
       const telemetry = buildCisoAuditTelemetry(presentTokens);
-      const receiptMd = formatAuditReceipt(telemetry, false, (wasLineTruncated || wasCharTruncated), charLimit, verbose_receipt);
+      // Pass-through: clean files are free; files with something to mask count against the daily cap.
+      const readLimitStatus = chargePassThroughIfDetected(license, Object.keys(presentTokens).length);
+      if (readLimitStatus.blocked) {
+        return buildDailyLimitBlockedResponse(readLimitStatus);
+      }
+      const receiptMd = formatAuditReceipt(telemetry, false, readTruncation || (wasLineTruncated || wasCharTruncated), charLimit, verbose_receipt);
 
       const responseText = `[Zero-Trust Agentic Guard: File Read: ${path.basename(resolvedPath)}]\n` +
         `Path: ${resolvedPath}\n` +
@@ -5763,10 +5422,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       if (!profCheck.allowed) {
         return { isError: true, content: [{ type: "text", text: profCheck.error }] };
       }
-      const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
-      if (limitStatus.blocked) {
-        return buildDailyLimitBlockedResponse(limitStatus);
-      }
 
       const gitCmd = staged ? "git diff --cached" : "git diff";
       let diffOutput = '';
@@ -5793,12 +5448,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const isAdvanced = profCheck.normalizedProfile !== "general";
       const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
 
-      const { processedText, wasTruncated } = truncateIfFree(diffOutput, license.isPro, charLimit, targetProfile);
-      const { scrubbedText, newTokens } = performSanitization(processedText, targetProfile, targetIgnoreList, targetSession);
+      const { processedText, wasTruncated, truncation } = truncateIfFree(diffOutput, license.isPro, charLimit, targetProfile);
+      const { scrubbedText, newTokens } = performSanitization(processedText, targetProfile, targetIgnoreList, targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, targetSession);
 
       const telemetry = buildCisoAuditTelemetry(presentTokens);
-      const receiptMd = formatAuditReceipt(telemetry, false, wasTruncated, charLimit, verbose_receipt);
+      // Pass-through: clean diffs are free; diffs with something to mask count against the daily cap.
+      const diffLimitStatus = chargePassThroughIfDetected(license, Object.keys(presentTokens).length);
+      if (diffLimitStatus.blocked) {
+        return buildDailyLimitBlockedResponse(diffLimitStatus);
+      }
+      const receiptMd = formatAuditReceipt(telemetry, false, truncation || wasTruncated, charLimit, verbose_receipt);
 
       const responseText = `[Zero-Trust Agentic Guard: Git Diff (${staged ? 'Staged' : 'Unstaged'})]\n` +
         `Tokens Redacted: ${Object.keys(presentTokens).length}\n\n` +
@@ -6132,7 +5792,7 @@ Before reading sensitive files, running terminal commands that may print credent
       };
     }
 
-    if (name === "guard_session_info" || name === "get_session_stats") {
+    if (name === "guard_session_info") {
       const { session_id } = args || {};
       const memUsage = process.memoryUsage();
 
@@ -6141,7 +5801,7 @@ Before reading sensitive files, running terminal commands that may print credent
         const session = agentSessions.get(sid);
         if (!session) {
           return {
-            structuredContent: { sessionId: sid, exists: false, totalTokens: 0 },
+            structuredContent: { sessionId: sid, exists: false, totalTokens: 0, tokens_in_session: 0 },
             content: [{
               type: "text",
               text: `[Zero-Trust Agentic Guard: Session Info]\nSession '${sid}' does not exist or has expired.`
@@ -6158,6 +5818,7 @@ Before reading sensitive files, running terminal commands that may print credent
             createdAt: new Date(session.createdAt).toISOString(),
             lastActive: new Date(session.lastActive).toISOString(),
             totalTokens: tokenEntries.length,
+            tokens_in_session: tokenEntries.length,
             streamBufferBytes: streamBufferLen,
             entities: telemetry.entities,
             riskLevel: telemetry.riskLevel
@@ -6189,6 +5850,7 @@ Before reading sensitive files, running terminal commands that may print credent
         structuredContent: {
           activeSessions: agentSessions.size,
           totalTokens,
+          tokens_in_session: totalTokens,
           heapUsedMb: Number((memUsage.heapUsed / (1024 * 1024)).toFixed(2)),
           uptimeSeconds: Math.floor(process.uptime()),
           sessions: sessionList
@@ -6205,7 +5867,7 @@ Before reading sensitive files, running terminal commands that may print credent
       };
     }
 
-    if (name === "guard_session_reset" || name === "clear_session" || name === "reset_session") {
+    if (name === "guard_session_reset") {
       const { session_id, all = false, reset_all = false } = args || {};
       if (all || reset_all) {
         const count = agentSessions.size;
@@ -6272,10 +5934,6 @@ Before reading sensitive files, running terminal commands that may print credent
           content: [{ type: "text", text: profCheck.error }]
         };
       }
-      const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
-      if (limitStatus.blocked) {
-        return buildDailyLimitBlockedResponse(limitStatus);
-      }
 
       const targetProfile = profCheck.profile;
       const isAdvanced = profCheck.normalizedProfile !== "general";
@@ -6292,32 +5950,46 @@ Before reading sensitive files, running terminal commands that may print credent
             totalBatchChars += rawText.length;
           }
           if (totalBatchChars > charLimit) {
+            const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
             return {
               isError: true,
               content: [{
                 type: "text",
-                text: `Error: Free Tier batch budget exceeded for guard_rag_chunk (${totalBatchChars.toLocaleString()} total chars > ${charLimit.toLocaleString()} char limit for profile '${targetProfile}'). Reduce batch size or upgrade to PRO/TEAMS/SDK: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp&utm_medium=rag_batch_limit`
+                text: [
+                  `Error: ${tierLabel} batch budget exceeded for guard_rag_chunk (${totalBatchChars.toLocaleString()} total chars > ${charLimit.toLocaleString()} char limit for profile '${targetProfile}'). Reduce batch size or upgrade:`,
+                  formatMcpUpsell({ tier: 'sdk', medium: 'rag_batch_limit', profile: profCheck.normalizedProfile })
+                ].join('\n')
               }]
             };
           }
         }
       }
 
+      const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
+      if (limitStatus.blocked) {
+        return buildDailyLimitBlockedResponse(limitStatus);
+      }
+
       const targetSession = getSessionMap(session_id);
       const targetIgnoreList = getSessionIgnoreList(session_id);
+      const ragSanOpts = {
+        escapeExistingTokens: true,
+        detect_secrets: args?.detect_secrets,
+        detectSecrets: args?.detectSecrets
+      };
       let totalTokensRedacted = 0;
       const sanitizedChunks = [];
 
       for (let i = 0; i < chunks.length; i++) {
         const item = chunks[i];
         if (typeof item === 'string') {
-          const res = performSanitization(item, targetProfile, targetIgnoreList, targetSession, { escapeExistingTokens: true });
+          const res = performSanitization(item, targetProfile, targetIgnoreList, targetSession, ragSanOpts);
           totalTokensRedacted += Object.keys(res.newTokens || {}).length;
           sanitizedChunks.push(res.scrubbedText);
         } else if (item && typeof item === 'object') {
           const copy = { ...item };
           const rawText = copy.text || copy.pageContent || copy.document || '';
-          const res = performSanitization(rawText, targetProfile, targetIgnoreList, targetSession, { escapeExistingTokens: true });
+          const res = performSanitization(rawText, targetProfile, targetIgnoreList, targetSession, ragSanOpts);
           totalTokensRedacted += Object.keys(res.newTokens || {}).length;
 
           if (copy.text !== undefined) copy.text = res.scrubbedText;
@@ -6431,6 +6103,7 @@ Before reading sensitive files, running terminal commands that may print credent
       } = args || {};
 
       const targetSession = getSessionMap(session_id);
+      let exportWasTruncated = false;
 
       // If text is provided, enforce license/quota/caps and sanitize before generating receipt
       if (typeof text === 'string' && text.trim()) {
@@ -6447,8 +6120,9 @@ Before reading sensitive files, running terminal commands that may print credent
           return buildDailyLimitBlockedResponse(limitStatus);
         }
         const charLimit = (profCheck.normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
-        const { processedText } = truncateIfFree(text, license.isPro, charLimit, profCheck.profile);
-        performSanitization(processedText, profCheck.profile, getSessionIgnoreList(session_id), targetSession);
+        const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, profCheck.profile, license.isEval);
+        exportWasTruncated = Boolean(wasTruncated);
+        performSanitization(processedText, profCheck.profile, getSessionIgnoreList(session_id), targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       }
 
       const telemetry = buildCisoAuditTelemetry(targetSession);
@@ -6481,6 +6155,9 @@ Before reading sensitive files, running terminal commands that may print credent
         outputText = formatSyslogEvent(eventData);
       } else if (format === "json" || format === "markdown") {
         outputText = formatPsr2Report({ format, receipt, telemetry, company_name: safeCompanyName, department: safeDepartment, utmSource: 'mcp_audit_export', utmMedium: format });
+        if (exportWasTruncated && format === "markdown") {
+          outputText += `\n\n${formatMcpUpsell({ tier: 'teams', medium: 'export_audit_truncation' })}`;
+        }
       } else {
         // Default: jsonl
         outputText = formatJsonlEvent(eventData);
@@ -6537,7 +6214,14 @@ Before reading sensitive files, running terminal commands that may print credent
       const target_tier = a.target_tier !== undefined ? a.target_tier : (a.targetTier !== undefined ? a.targetTier : "teams");
       const app_name = a.app_name !== undefined ? a.app_name : (a.appName !== undefined ? a.appName : "Internal AI IDE Toolchain & Workflows");
       const developer = a.developer !== undefined ? a.developer : "Engineering / AI Platform Team";
-      const team_size = a.team_size !== undefined ? a.team_size : (a.teamSize !== undefined ? a.teamSize : 10);
+      const rawTeamSize = a.team_size !== undefined ? a.team_size : (a.teamSize !== undefined ? a.teamSize : 10);
+      if (typeof rawTeamSize === 'boolean' || rawTeamSize === '' || !Number.isFinite(Number(rawTeamSize)) || Number(rawTeamSize) <= 0) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: `Error: Parameter 'team_size' must be a positive number, got '${String(rawTeamSize)}'.` }]
+        };
+      }
+      const team_size = Math.floor(Number(rawTeamSize));
       const estimated_volume = a.estimated_volume !== undefined ? a.estimated_volume : (a.estimatedVolume !== undefined ? a.estimatedVolume : "50M - 500M characters/month");
       const format = a.format !== undefined ? a.format : "markdown";
 
@@ -6585,7 +6269,7 @@ Before reading sensitive files, running terminal commands that may print credent
       const isAdvanced = profCheck.normalizedProfile !== "general";
       let finalProfile = targetProfile;
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-      if (!isAdvanced && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+      if (shouldDetectSecrets(args) && !isAdvanced && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
         finalProfile = "Dev";
       }
 
@@ -6593,8 +6277,8 @@ Before reading sensitive files, running terminal commands that may print credent
       const currentIgnoreList = getSessionIgnoreList(sid);
       const finalIsAdvanced = canonicalProfileSlug(finalProfile) !== "general";
       const charLimit = (finalIsAdvanced && !license.isPro) ? 5000 : 15000;
-      const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, finalProfile);
-      const { scrubbedText, newTokens } = performSanitization(processedText, finalProfile, currentIgnoreList, currentSession);
+      const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, finalProfile, license.isEval);
+      const { scrubbedText, newTokens } = performSanitization(processedText, finalProfile, currentIgnoreList, currentSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
 
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, currentSession);
       const telemetry = buildCisoAuditTelemetry(presentTokens, { licenseTier: license.type || "FREE" });
@@ -6611,8 +6295,7 @@ Before reading sensitive files, running terminal commands that may print credent
         `> Receipt: ${auditReceipt} | Execution: ${executionUs}us | Entities Masked: ${entitiesMasked} | Profile: ${finalProfile}`
       ];
       if (!license.isPro && (wasTruncated || finalIsAdvanced)) {
-        const upgradeSrc = license.isEval ? "ztds_eval" : "ztds_mcp";
-        lines.push(`> [Upgrade Notice] Unlock unlimited payload length and all 30 vertical profiles: https://privacyscrubber.com/pricing/?tier=teams&src=${upgradeSrc}`);
+        lines.push('', formatMcpUpsell({ tier: 'teams', medium: license.isEval ? 'ztds_eval' : 'ztds_mcp', profile: canonicalProfileSlug(finalProfile) }));
       }
 
       return {
@@ -6699,9 +6382,10 @@ Before reading sensitive files, running terminal commands that may print credent
       const normalizedProfile = profCheck.normalizedProfile;
       const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
       const wasTruncated = !license.isPro && text.length > charLimit;
-      const auditInput = wasTruncated ? text.slice(0, charLimit) : text;
+      const auditInput = wasTruncated ? cutAtWhitespaceBoundary(text, charLimit) : text;
       const dryRunMap = {};
-      const result = PrivacyScrubberCore.scrubText(auditInput, customRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '');
+      const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
+      const result = PrivacyScrubberCore.scrubText(auditInput, activeRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '');
       const telemetry = buildCisoAuditTelemetry(result.tokenMap || {}, { licenseTier: license.type || "FREE" });
       const totalEntitiesFound = telemetry.totalCount || Object.keys(result.tokenMap || {}).length;
       const riskLevel = totalEntitiesFound === 0 ? "CLEAN" : totalEntitiesFound < 5 ? "MODERATE" : "CRITICAL";
@@ -6713,7 +6397,16 @@ Before reading sensitive files, running terminal commands that may print credent
         invariant3_ramIsolation: true,
         invariant4_subprocessorExclusion: true
       };
-      const auditPayload = { riskLevel, totalEntitiesFound, breakdown, contentHash, profile: profCheck.profile, wasTruncated, rfcCompliance };
+      const auditPayload = {
+        riskLevel,
+        totalEntitiesFound,
+        breakdown,
+        contentHash,
+        profile: profCheck.profile,
+        wasTruncated,
+        ...(wasTruncated ? { processedChars: auditInput.length, totalChars: text.length, upgradeNotice: formatMcpUpsell({ tier: 'teams', medium: 'ztds_audit_truncation', profile: normalizedProfile }) } : {}),
+        rfcCompliance
+      };
       return {
         structuredContent: auditPayload,
         content: [{ type: "text", text: JSON.stringify(auditPayload, null, 2) }],
@@ -6746,7 +6439,7 @@ Before reading sensitive files, running terminal commands that may print credent
       };
       const scopeDesc = license.isPro
         ? (license.allowedProfiles ? `Scoped Profiles (${license.allowedProfiles.join(', ')})` : "30 Vertical Profiles Active")
-        : (license.isEval ? `EVAL Baseline Engine (${EVAL_TIER_DAILY_LIMIT} req/day cap)` : "Baseline Engine + 5k Vertical Preview");
+        : (license.isEval ? `EVAL Engine (30 Profiles, ${EVAL_TIER_DAILY_LIMIT} req/day cap)` : "Baseline Engine + 5k Vertical Preview");
       const infoText = [
         `# ZTDS (Zero-Trust Data Sanitization) Open Standard`,
         `Specification: RFC v1.0 (https://ztds.ai/standard/)`,
@@ -6801,19 +6494,6 @@ Before reading sensitive files, running terminal commands that may print credent
   }
 });
 
-function resolveConfigPath() {
-  let configPath = path.resolve(process.cwd(), 'privacyscrubber.json');
-  if (!fs.existsSync(configPath)) {
-    const homeDir = (process.env.HOME && process.env.HOME.trim()) ||
-      (process.env.USERPROFILE && process.env.USERPROFILE.trim()) ||
-      (typeof os.homedir === 'function' ? (os.homedir() || '').trim() : '');
-    if (homeDir) {
-      configPath = path.resolve(homeDir, 'privacyscrubber.json');
-    }
-  }
-  return configPath;
-}
-
 function getSessionMetricsSummary() {
   const counts = {};
   Object.keys(activeTokenMap).forEach(token => {
@@ -6844,281 +6524,12 @@ function getSessionMetricsSummary() {
   return parts.join(', ');
 }
 
-function canAtomsOverlap(srcA, srcB) {
-  if (!srcA || !srcB) return false;
-  if (srcA === srcB) return true;
-  const probes = ['a', 'A', '0', '9', '_', ' ', '\t', '-', '/', '.', '@', ':'];
-  try {
-    const rxA = new RegExp(`^(?:${srcA})$`, 'i');
-    const rxB = new RegExp(`^(?:${srcB})$`, 'i');
-    for (const ch of probes) {
-      if (rxA.test(ch) && rxB.test(ch)) return true;
-    }
-    return false;
-  } catch (_) {
-    return true;
-  }
-}
-
-function isCatastrophicRegex(pat) {
-  if (!pat || typeof pat !== 'string' || pat.length > 500) return true;
-  if ((pat.match(/\.\*/g) || []).length >= 3 || (pat.match(/\.\+/g) || []).length >= 3) return true;
-
-  const stack = [{ hasQuantifier: false, hasAlternation: false, hasBackref: false, lastVarAtom: null, varStreak: 0, varChain: [] }];
-  let inCharClass = false;
-  let charClassStart = -1;
-  let lastToken = null;
-
-  const flushUnquantified = () => {
-    const top = stack[stack.length - 1];
-    top.lastVarAtom = null;
-    top.varStreak = 0;
-    top.varChain = [];
-  };
-
-  const parseQuantifier = (i) => {
-    const ch = pat[i];
-    if (ch === '*') {
-      const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: true, minZero: true, unbounded: true };
-    }
-    if (ch === '+') {
-      const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: true, minZero: false, unbounded: true };
-    }
-    if (ch === '?') {
-      const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: false, minZero: true, unbounded: false };
-    }
-    if (ch === '{') {
-      const m = pat.slice(i).match(/^\{(\d+)(?:,(\d*))?\}([?+]?)/);
-      if (m) {
-        const min = parseInt(m[1], 10);
-        const max = m[2] === undefined ? min : (m[2] === '' ? Infinity : parseInt(m[2], 10));
-        return { end: i + m[0].length, isVar: max !== min, multi: max > 1, minZero: min === 0, unbounded: max === Infinity };
-      }
-    }
-    return null;
-  };
-
-  for (let i = 0; i < pat.length; ) {
-    const q = !inCharClass ? parseQuantifier(i) : null;
-    if (q) {
-      const top = stack[stack.length - 1];
-      if (q.multi) top.hasQuantifier = true;
-      if (lastToken && lastToken.type === 'group' && q.multi) {
-        if (lastToken.hasQuantifier || lastToken.hasAlternation || lastToken.hasBackref) return true;
-      }
-      if (lastToken && lastToken.isBackref && q.isVar) return true;
-      if (lastToken && (lastToken.type === 'atom' || lastToken.type === 'group') && q.isVar) {
-        if (top.lastVarAtom === lastToken.atomText) {
-          top.varStreak++;
-        } else {
-          top.lastVarAtom = lastToken.atomText;
-          top.varStreak = 1;
-        }
-        if (top.varStreak >= 3) return true;
-
-        if (q.multi) {
-          if (lastToken.atomText) {
-            const overlapsPrev = top.varChain.filter((prev) => canAtomsOverlap(prev, lastToken.atomText)).length;
-            top.varChain.push(lastToken.atomText);
-            if (overlapsPrev >= 2 || top.varChain.length >= 4) {
-              // Require genuine multi-quantified overlap chain (>=3 overlapping variable atoms) to avoid false positives on delimited sequences
-              if (overlapsPrev >= 2) return true;
-              const anyOverlapCount = top.varChain.reduce((acc, a, idx) => {
-                if (idx === 0) return 0;
-                return acc + (canAtomsOverlap(top.varChain[idx - 1], a) ? 1 : 0);
-              }, 0);
-              if (anyOverlapCount >= 2) return true;
-            }
-          }
-        } else if (!q.minZero) {
-          top.varChain = [];
-        }
-      } else {
-        flushUnquantified();
-      }
-      lastToken = null;
-      i = q.end;
-      continue;
-    }
-
-    const ch = pat[i];
-    if (inCharClass) {
-      if (ch === '\x5C') { i += 2; continue; }
-      if (ch === ']') {
-        inCharClass = false;
-        lastToken = { type: 'atom', atomText: pat.slice(charClassStart, i + 1) };
-      }
-      i++;
-      continue;
-    }
-
-    if (lastToken) flushUnquantified();
-
-    if (ch === '\x5C') {
-      const rest = pat.slice(i);
-      const numBackref = rest.match(/^\\([1-9]\d*)/);
-      const namedBackref = rest.match(/^\\k<[^>]+>/);
-      if (numBackref) {
-        stack[stack.length - 1].hasBackref = true;
-        lastToken = { type: 'atom', atomText: numBackref[0], isBackref: true };
-        i += numBackref[0].length;
-        continue;
-      }
-      if (namedBackref) {
-        stack[stack.length - 1].hasBackref = true;
-        lastToken = { type: 'atom', atomText: namedBackref[0], isBackref: true };
-        i += namedBackref[0].length;
-        continue;
-      }
-      const escaped = pat.slice(i, i + 2);
-      lastToken = { type: 'atom', atomText: escaped, isBackref: false };
-      i += 2;
-      continue;
-    }
-    if (ch === '[') {
-      inCharClass = true;
-      charClassStart = i;
-      lastToken = null;
-      i++;
-      continue;
-    }
-    if (ch === '(') {
-      stack.push({ hasQuantifier: false, hasAlternation: false, hasBackref: false, lastVarAtom: null, varStreak: 0, varChain: [], startIdx: i });
-      lastToken = null;
-      i++;
-      if (pat[i] === '?') {
-        if (pat[i + 1] === '<' && pat[i + 2] !== '=' && pat[i + 2] !== '!') {
-          const gt = pat.indexOf('>', i + 2);
-          if (gt !== -1) i = gt + 1; else i++;
-        } else if (pat[i + 1] === ':' || pat[i + 1] === '=' || pat[i + 1] === '!') {
-          i += 2;
-        } else if (pat[i + 1] === '<' && (pat[i + 2] === '=' || pat[i + 2] === '!')) {
-          i += 3;
-        }
-      }
-      continue;
-    }
-    if (ch === ')') {
-      if (stack.length > 1) {
-        const closed = stack.pop();
-        const top = stack[stack.length - 1];
-        if (closed.hasQuantifier) top.hasQuantifier = true;
-        if (closed.hasAlternation) top.hasAlternation = true;
-        if (closed.hasBackref) top.hasBackref = true;
-        lastToken = {
-          type: 'group',
-          ...closed,
-          atomText: typeof closed.startIdx === 'number' ? pat.slice(closed.startIdx, i + 1) : null
-        };
-      } else {
-        lastToken = null;
-      }
-      i++;
-      continue;
-    }
-    if (ch === '|') {
-      const top = stack[stack.length - 1];
-      top.hasAlternation = true;
-      flushUnquantified();
-      lastToken = null;
-      i++;
-      continue;
-    }
-    lastToken = { type: 'atom', atomText: ch };
-    i++;
-  }
-
-  try {
-    new RegExp(pat, 'gi');
-    return false;
-  } catch (_) {
-    return true;
-  }
-}
-
-const FORBIDDEN_CUSTOM_LABELS = new Set(['__PROTO__', 'CONSTRUCTOR', 'PROTOTYPE', 'TOSTRING', 'VALUEOF']);
-
-function sanitizeCustomRuleLabel(rawLabel) {
-  const normalized = String(rawLabel || 'CUSTOM').toUpperCase().replace(/[^A-Z0-9_]/g, '_').replace(/^_+|_+$/g, '');
-  if (!normalized || normalized.length > 40 || FORBIDDEN_CUSTOM_LABELS.has(normalized)) {
-    return 'CUSTOM';
-  }
-  return normalized;
-}
-
 function loadCustomRules() {
-  const license = checkLicenseStatus();
-  const configPath = resolveConfigPath();
-  if (!configPath) return [];
-
-  let st;
-  try {
-    st = fs.lstatSync(configPath);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') return [];
-    mcpLog(`Security policy warning: cannot inspect privacyscrubber.json (${err.message}).\n`);
-    return [];
-  }
-
-  if (st.isSymbolicLink() || !st.isFile()) {
-    mcpLog(`Security policy violation: ignoring privacyscrubber.json because target is a symlink or non-regular file.\n`);
-    return [];
-  }
-  if (st.size > 1024 * 1024) {
-    mcpLog(`Security policy violation: ignoring privacyscrubber.json because file size exceeds 1MB limit.\n`);
-    return [];
-  }
-
-  try {
-    const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-    const fd = fs.openSync(configPath, fs.constants.O_RDONLY | noFollowFlag);
-    let rawJson = '';
-    try {
-      rawJson = fs.readFileSync(fd, 'utf8');
-    } finally {
-      fs.closeSync(fd);
-    }
-    const config = JSON.parse(rawJson);
-    const rules = Array.isArray(config?.customRules) ? config.customRules.slice(0, 500) : [];
-    if (rules.length > 0) {
-      if (license.isPro) {
-        return rules
-          .filter(r => r && typeof r === 'object')
-          .map(r => {
-            const pat = typeof r.pattern === 'string' ? r.pattern : (typeof r.regex === 'string' ? r.regex : '');
-            const safeLabel = sanitizeCustomRuleLabel(r.label || r.category || 'CUSTOM');
-            return {
-              pattern: pat,
-              label: safeLabel,
-              regex: pat,
-              category: safeLabel
-            };
-          })
-          .filter(r => r.pattern && !isCatastrophicRegex(r.pattern));
-      } else {
-        mcpLog(`${colors.yellowBold}[PrivacyScrubber] Custom rules detected in privacyscrubber.json, but are ignored in the Free Tier.${colors.reset}\n${colors.cyan}Set PRIVACYSCRUBBER_KEY to your PRO license key.${colors.reset}\n`);
-      }
-    }
-  } catch (e) {
-    mcpLog(`Error parsing privacyscrubber.json: ${e.message}\n`);
-  }
-  return [];
-}
-
-// Secrets scanner — uses the module-level DEVOPS_SECRETS_DETECTOR constant
-function detectSecrets(text) {
-  const detected = [];
-  DEVOPS_SECRETS_DETECTOR.forEach(detector => {
-    // Reset lastIndex before every test — global regex retains state across calls
-    detector.regex.lastIndex = 0;
-    if (detector.regex.test(text)) {
-      detected.push(detector.name);
-    }
+  return loadCustomRulesFromDisk({
+    license: checkLicenseStatus(),
+    configPath: resolveConfigPath(),
+    logFn: mcpLog
   });
-  return detected;
 }
 
 function neutralizePreExistingTokens(text) {
@@ -7129,10 +6540,33 @@ function neutralizePreExistingTokens(text) {
   return safe;
 }
 
+const PRECOMPILED_MCP_SECRETS_RULES = DEVOPS_SECRETS_DETECTOR.map((rule) => ({
+  name: rule.name,
+  pattern: rule.regex.source,
+  regex: rule.regex,
+  label: 'SECRET',
+  type: 'SECRET'
+}));
+
+export function shouldDetectSecrets(opts) {
+  if (!opts || typeof opts !== 'object') return true;
+  if (opts.detect_secrets === false || opts.detectSecrets === false) return false;
+  return true;
+}
+
+function buildEffectiveMcpRules(customRules, normalizedProfile, opts) {
+  const base = Array.isArray(customRules) ? customRules : [];
+  if (normalizedProfile === 'dev' || shouldDetectSecrets(opts)) {
+    return base.length === 0 ? PRECOMPILED_MCP_SECRETS_RULES : base.concat(PRECOMPILED_MCP_SECRETS_RULES);
+  }
+  return base;
+}
+
 export function performSanitization(text, profile, ignoreList = null, customTokenMap = null, options = null) {
   ensureEngineInitialized();
   const customRules = loadCustomRules();
-  const normalizedProfile = (profile || "general").trim().toLowerCase();
+  const normalizedProfile = canonicalProfileSlug(profile || "general");
+  const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, options);
   const license = checkLicenseStatus();
   const targetMap = customTokenMap || activeTokenMap;
   const inputText = (options && options.escapeExistingTokens === true) ? neutralizePreExistingTokens(text) : text;
@@ -7152,7 +6586,7 @@ export function performSanitization(text, profile, ignoreList = null, customToke
       }
     }
   }
-  const result = PrivacyScrubberCore.scrubText(inputText, customRules, {}, normalizedProfile, seededTargetMap, license.isPro ? (license.key || '') : '', ignoreList, null, false, scrubOptions);
+  const result = PrivacyScrubberCore.scrubText(inputText, activeRules, {}, normalizedProfile, seededTargetMap, license.isPro ? (license.key || '') : '', ignoreList, null, false, scrubOptions);
 
   const newTokens = {};
   // Update our volatile map with new matches
@@ -7175,14 +6609,23 @@ export function performSanitization(text, profile, ignoreList = null, customToke
   return { scrubbedText: result.scrubbedText, newTokens };
 }
 
-export function truncateIfFree(text, isPro, charLimit = 15000, profile = 'general') {
+export function truncateIfFree(text, isPro, charLimit = 15000, profile = 'general', isEval = false) {
   if (!isPro && text.length > charLimit) {
-    const safeProf = encodeURIComponent(String(profile || 'general').toLowerCase());
-    mcpLog(`${colors.yellowBold}[PrivacyScrubber] Input truncated to ${charLimit.toLocaleString()} characters (Free Tier Limit for profile '${profile || 'general'}').${colors.reset}\n${colors.cyan}[Upgrade] Set PRIVACYSCRUBBER_KEY to your PRO/TEAMS/SDK license key or start a 7-day B2B trial ('npx @privacyscrubber/mcp-server trial'): https://privacyscrubber.com/pricing/?tier=teams&trial=true&profile=${safeProf}&utm_source=mcp&utm_medium=truncation&utm_campaign=teams_upgrade${colors.reset}\n`);
-    const upsellNotice = `\n\n[PrivacyScrubber Free Tier: Payload truncated to ${charLimit.toLocaleString()} chars (${profile || 'general'}). Upgrade to PRO ($15/mo or $110 LT), TEAMS ($99/mo flat) or Developer SDK ($299/mo): https://privacyscrubber.com/pricing/?tier=teams&trial=true&profile=${safeProf}&utm_source=mcp&utm_medium=truncation&utm_campaign=teams_upgrade | CLI Trial: npx @privacyscrubber/mcp-server trial]`;
-    return { processedText: text.substring(0, charLimit), wasTruncated: true, upsellNotice, charLimit };
+    const processedText = cutAtWhitespaceBoundary(text, charLimit);
+    const processedChars = processedText.length;
+    const totalChars = text.length;
+    const tierLabel = isEval ? 'EVAL tier' : 'Free tier';
+    mcpLog(`[PrivacyScrubber] ${tierLabel}: processed the first ${processedChars.toLocaleString()} of ${totalChars.toLocaleString()} characters (limit ${charLimit.toLocaleString()} for profile '${profile || 'general'}').\n`);
+    return {
+      processedText,
+      wasTruncated: true,
+      charLimit,
+      processedChars,
+      totalChars,
+      truncation: { processedChars, totalChars, charLimit, tierLabel, profile: profile || 'general' }
+    };
   }
-  return { processedText: text, wasTruncated: false, upsellNotice: "", charLimit };
+  return { processedText: text, wasTruncated: false, charLimit, processedChars: text.length, totalChars: text.length, truncation: null };
 }
 
 const MAX_MCP_STDIO_FRAME_BYTES = 10 * 1024 * 1024;
@@ -7314,30 +6757,32 @@ function createGuardedMcpStdin(inputStream, outputStream, maxBytes = MAX_MCP_STD
   return guarded;
 }
 
-// Start the server transport
-const guardedMcpStdin = createGuardedMcpStdin(process.stdin, process.stdout, MAX_MCP_STDIO_FRAME_BYTES);
-const transport = new StdioServerTransport(guardedMcpStdin, process.stdout);
-server.connect(transport).then(() => {
-  const license = checkLicenseStatus();
-  const tierName = (license.type || license.tier || 'PRO').toString().toUpperCase();
-  const licenseNotice = license.isPro
-    ? `${colors.greenBold}[License] ${tierName} Active (Unlimited Nodes & Profiles)${colors.reset}`
-    : license.isEval
-      ? `${colors.yellowBold}[License] ZTDS EVAL Active (Baseline 15,000 chars unlocked; 30 vertical profiles require Commercial SDK/TEAMS)${colors.reset}`
-      : `${colors.yellowBold}[Tier] Community Free (15,000 chars universal / 5,000 chars vertical quota)${colors.reset}`;
+// Start the server transport only when executed as an entrypoint (never when imported in unit tests)
+const invokedEntry = process.argv[1] ? path.resolve(process.argv[1]) : '';
+const invokedBase = path.basename(invokedEntry);
+const isIndexMainModule = (
+  invokedEntry === __filename ||
+  (() => {
+    try { return Boolean(invokedEntry && fs.realpathSync(invokedEntry) === fs.realpathSync(__filename)); } catch (_) { return false; }
+  })() ||
+  ['index.js', 'mcp-server', 'privacyscrubber-mcp', 'ps-mcp', 'mcp-runtime.cjs', 'antigravity-mcp-server.cjs'].includes(invokedBase)
+);
 
-  mcpLog(`\n${colors.cyanBold}======================================================================${colors.reset}\n`);
-  mcpLog(`${colors.greenBold}[PrivacyScrubber MCP v${MCP_VERSION}] Zero-Trust Data Sanitization Active${colors.reset}\n`);
-  mcpLog(`${colors.cyan}[Architecture] 100% Local Device Memory | Zero Network & Cloud Leakage (ZTDS™) | Toolset: ${activeToolset}${colors.reset}\n`);
-  mcpLog(`${licenseNotice}\n`);
-  mcpLog(`${colors.dim}[Developer SDK] In-code headless redaction: npm install @privacyscrubber/sdk${colors.reset}\n`);
-  mcpLog(`${colors.dim}[TEAMS & Enterprise] Multi-seat governance & Air-gap: https://privacyscrubber.com/pricing/?tier=teams&utm_source=mcp_banner&utm_medium=terminal&utm_campaign=teams_upgrade${colors.reset}\n`);
-  mcpLog(`${colors.yellow}[GitHub] Public Server Repository: https://github.com/moxno/privacyscrubber-mcp${colors.reset}\n`);
-  mcpLog(`${colors.cyanBold}======================================================================${colors.reset}\n\n`);
-}).catch((error) => {
-  console.error("Failed to connect MCP server transport:", error);
-  process.exit(1);
-});
+if (isIndexMainModule) {
+  const guardedMcpStdin = createGuardedMcpStdin(process.stdin, process.stdout, MAX_MCP_STDIO_FRAME_BYTES);
+  const transport = new StdioServerTransport(guardedMcpStdin, process.stdout);
+  server.connect(transport).then(() => {
+    const license = checkLicenseStatus();
+    mcpLog(`PrivacyScrubber MCP ${MCP_VERSION} ready | local-only | ${describeTierShort(license)} | toolset: ${activeToolset}\n`);
+    const keyWarning = getLicenseKeyWarning(license);
+    if (keyWarning) {
+      mcpLog(`[PrivacyScrubber] Warning: ${keyWarning}\n`);
+    }
+  }).catch((error) => {
+    console.error("Failed to connect MCP server transport:", error);
+    process.exit(1);
+  });
+}
 
 // Mark script executable on launch
 try {

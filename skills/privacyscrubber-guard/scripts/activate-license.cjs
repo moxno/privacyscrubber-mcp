@@ -6,7 +6,7 @@ const os = require("os");
 const path = require("path");
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
-const MAX_KEY_LENGTH = 2048;
+const MAX_KEY_LENGTH = 16384;
 
 function loadLicenseManager() {
   const candidates = [
@@ -82,9 +82,15 @@ function main() {
     console.error(`[PrivacyScrubber] Invalid license key: ${(check && check.reason) || "signature check failed"}`);
     process.exit(1);
   }
-  console.log(`[PrivacyScrubber] Verified Ed25519 license offline (tier: ${check.tier || "PRO"}).`);
+  const sigSuite = rawArg.startsWith("ZTDS-LIC-v2.")
+    ? "Hybrid Ed25519 + ML-DSA-87 (FIPS 204)"
+    : (rawArg.startsWith("ZTDS-LIC-v1.") ? "Ed25519" : (rawArg.startsWith("PS-JWT1.") ? "RS256 JWT" : "HMAC-SHA256 V2"));
+  console.log(`[PrivacyScrubber] Verified ${sigSuite} license offline (tier: ${check.tier || "PRO"}).`);
 
-  const targets = [path.join(os.homedir(), ".privacyscrubber", "license.key")];
+  const homeDir = (process.env.HOME && process.env.HOME.trim()) ? process.env.HOME.trim() : os.homedir();
+  const canonicalPath = path.join(homeDir, ".privacyscrubber", "license");
+  const legacyPath = path.join(homeDir, ".privacyscrubber", "license.key");
+  const targets = [canonicalPath];
   if (process.env.PLUGIN_DATA) {
     targets.unshift(path.join(process.env.PLUGIN_DATA, "license.key"));
   }
@@ -97,9 +103,15 @@ function main() {
       process.exit(1);
     }
   }
+  if (fs.existsSync(legacyPath)) {
+    try {
+      const lst = fs.lstatSync(legacyPath);
+      if (!lst.isSymbolicLink() && lst.isFile()) fs.unlinkSync(legacyPath);
+    } catch (_e) {}
+  }
 
-  console.log(`[PrivacyScrubber] Saved license locally (${targets.length} location(s), mode 0600).`);
-  console.log("[PrivacyScrubber] Zero external verification calls were made. Restart or reload MCP server if already running.");
+  console.log(`[PrivacyScrubber] Saved license locally (${targets.length} location(s), mode 0600: ${canonicalPath}).`);
+  console.log("[PrivacyScrubber] Zero external verification calls were made. Running MCP & SDK processes hot-reload automatically.");
 }
 
 main();

@@ -1,34 +1,64 @@
-# PrivacyScrubber MCP Client Configuration Templates
+# PrivacyScrubber MCP Configuration Templates
 
-Zero-egress, in-memory PII and secret sanitization configurations for desktop IDEs and coding agents. All communication runs over local `stdio` pipes with zero external network egress.
+Ready-to-use configuration files for integrating PrivacyScrubber Zero-Trust Data Sanitization into your AI IDE or agent runtime.
 
-## Included Templates
+## Client Configuration Paths
 
-| Client | Target Config Path | Template File |
+| Client / Environment | Configuration File Path | Template File |
 | :--- | :--- | :--- |
-| **Cursor** | `~/.cursor/mcp.json` or `.cursor/mcp.json` | [`cursor-mcp.json`](./cursor-mcp.json) |
-| **Claude Desktop** | `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) / `%APPDATA%\Claude\claude_desktop_config.json` (Windows) | [`claude-desktop-config.json`](./claude-desktop-config.json) |
-| **Claude Code** | `.mcp.json` or `~/.claude.json` (`claude mcp add privacyscrubber -- npx -y @privacyscrubber/mcp-server`) | [`claude-code-settings.json`](./claude-code-settings.json) |
-| **Windsurf** | `~/.codeium/windsurf/mcp_config.json` | [`windsurf-mcp.json`](./windsurf-mcp.json) |
+| **Cursor (Workspace)** | `<project-root>/.cursor/mcp.json` | [`cursor-mcp.json`](./cursor-mcp.json) |
+| **Cursor (Global)** | `~/.cursor/mcp.json` | [`cursor-mcp.json`](./cursor-mcp.json) |
+| **Claude Desktop (macOS)** | `~/Library/Application Support/Claude/claude_desktop_config.json` | [`claude_desktop_config.json`](./claude_desktop_config.json) |
+| **Claude Desktop (Windows)** | `%APPDATA%\Claude\claude_desktop_config.json` | [`claude_desktop_config.json`](./claude_desktop_config.json) |
+| **Claude Desktop (Linux)** | `~/.config/Claude/claude_desktop_config.json` | [`claude_desktop_config.json`](./claude_desktop_config.json) |
+| **Windsurf (Codeium)** | `~/.codeium/windsurf/mcp_config.json` | [`windsurf_mcp_config.json`](./windsurf_mcp_config.json) |
+| **Cline / Roo Code** | `~/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json` | [`cline_mcp_settings.json`](./cline_mcp_settings.json) |
+| **VS Code Native MCP** | `<project-root>/.vscode/mcp.json` | [`vscode_mcp.json`](./vscode_mcp.json) |
 
-## Optional Environment Variables
+---
 
-- `PRIVACYSCRUBBER_KEY`: Optional offline Ed25519 license key (`PS-PRO-...` or `PS-TEAMS-...`). Leave empty for the built-in Free tier (`15,000` chars/call General profile; `5,000` chars/call trial on all 30 industry profiles).
-- `ZTDS_PROFILES`: Optional comma-separated sector profile default (for example `general,devops`, `medical`, `finance`, `legal`, `security`, or `auto`).
+## 1-Click Auto-Installer (recommended)
 
-## Auto-Configuration CLI
-
-Automatically detect and configure all installed clients on your machine:
+The installer detects the AI clients installed on this machine and writes the absolute `npx` path, so desktop apps (Claude Desktop, Cursor, Windsurf) can start the server even when Node comes from nvm, Volta or Homebrew:
 
 ```bash
-npx -y @privacyscrubber/mcp-server install --all
+npx -y @privacyscrubber/mcp-server install
+
+# Or target a specific client:
+npx -y @privacyscrubber/mcp-server install --cursor
+npx -y @privacyscrubber/mcp-server install --claude
+npx -y @privacyscrubber/mcp-server install --windsurf
+npx -y @privacyscrubber/mcp-server install --vscode
 ```
 
-## Production & Backend Scaling
+If you copy a template by hand and a desktop app cannot start `npx`, replace `"npx"` with the output of `which npx`, or run the installer.
 
-| Deployment Tier | Scope | Pricing | Activation |
-| :--- | :--- | :--- | :--- |
-| **PRO** | Single-seat unlimited throughput across all 30 specialized industry profiles | `$15/mo` or `$110` Lifetime | [Get PRO License](https://privacyscrubber.com/pricing/) |
-| **TEAMS** | Unlimited corporate seats, centralized rules governance, and cryptographic session handoff | `$99/mo` flat | [Deploy TEAMS](https://privacyscrubber.com/pricing/?tier=TEAMS) |
-| **Developer SDK** | Headless Node.js / WASM library (`@privacyscrubber/sdk`) for backend microservices and RAG pipelines | `$299/mo` or `$2,990/yr` | [Explore SDK](https://privacyscrubber.com/sdk/) |
-| **Enterprise / Air-Gapped** | On-premise deployment, 7-day corporate evaluation key, and Net 30 procurement | Custom | [Pricing & Licensing](https://privacyscrubber.com/pricing/) |
+---
+
+## License Key (optional)
+
+The templates run on the Free tier with no key: 100 masking calls per day, up to 15,000 characters per call (5,000 for industry profiles). Calls that find nothing to mask are not counted.
+
+To activate a PRO, TEAMS or SDK license, add an `env` block to the entry:
+
+```json
+"env": {
+  "PRIVACYSCRUBBER_KEY": "YOUR_OPTIONAL_LICENSE_KEY"
+}
+```
+
+Plans: [privacyscrubber.com/pricing](https://privacyscrubber.com/pricing/?utm_source=mcp_examples)
+
+---
+
+## Specialized Profiles & Sector Aliases
+
+When calling `mask_text` (or the older names `sanitize_text` / `scrub_text`), you can specify any of the 30 specialized industry profiles or sector aliases via the `profile` or `sector` argument without manual server reconfiguration:
+
+- **Medical & Healthcare (HIPAA):** `{ "sector": "medical" }` or `{ "profile": "medical" }` (masks MRNs, NPIs, PHI)
+- **Finance & Banking (PCI DSS / SOX):** `{ "sector": "finance" }` or `{ "sector": "fintech" }`
+- **Legal & Contracts:** `{ "sector": "legal" }` or `{ "sector": "law" }` (masks matter numbers, privilege notices)
+- **Software & DevOps:** `{ "sector": "dev" }` or `{ "sector": "code" }` (masks AWS keys, database URIs, JWTs)
+- **HR & Recruiting:** `{ "sector": "hr" }` (masks employee IDs, resumes)
+- **Accounting & Tax:** `{ "sector": "accounting" }` or `{ "sector": "taxes" }`
+- **Loan Underwriting & Mortgages:** `{ "sector": "underwriting" }` or `{ "sector": "mortgage" }`

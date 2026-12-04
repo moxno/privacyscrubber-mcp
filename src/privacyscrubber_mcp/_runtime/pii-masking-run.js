@@ -28,7 +28,7 @@ const cmdIndex = args.indexOf("--");
 
 if (args.includes("--version") || args.includes("-v")) {
   const pkgPath = path.resolve(__dirname, './package.json');
-  let version = '2.5.6';
+  let version = '2.5.7';
   try { version = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version; } catch (_) {}
   console.log(`ps-guard / pii-masking-run v${version} (PrivacyScrubber MCP)`);
   process.exit(0);
@@ -117,7 +117,7 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'AWS Secret Access Key', regex: /(?:(?<=\b(?:aws_secret_access_key|aws_secret_key|secret_access_key)[ \t]{0,4}[:=][ \t]{0,4}['"]?)|(?<=\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA)[A-Z0-9]{12,28}[ \t]{0,4}[/|,][ \t]{0,4}))[A-Za-z0-9/+=]{40}(?=['"\s,;]|$)/gi, label: 'AWS_KEY' },
     { name: 'AWS Credentials', regex: /\b(?:AKIA|ASIA|AGPA|AIDA|AROA|AIPA)[A-Z0-9]{12,28}\b/g, label: 'AWS_KEY' },
     { name: 'Google Cloud / Gemini API Key', regex: /\bAIza[0-9A-Za-z_-]{35}\b/g, label: 'API_TOKEN' },
-    { name: 'Anthropic API Key', regex: /\bsk-ant-(?:api\d{2}|admin\d{2}|sid\d{2})-[a-zA-Z0-9_-]{16,128}\b/g, label: 'API_TOKEN' },
+    { name: 'Anthropic API Key', regex: /\bsk-ant-(?:api\d{2}|admin\d{0,2}|sid\d{2}|oat\d{2}|ort\d{2})-[a-zA-Z0-9_-]{16,160}\b/g, label: 'API_TOKEN' },
     { name: 'HuggingFace / Perplexity API Key', regex: /\b(?:hf_[a-zA-Z0-9]{20,64}|pplx-[a-zA-Z0-9]{24,64})\b/g, label: 'API_TOKEN' },
     { name: 'SendGrid API Key', regex: /\bSG\.[a-zA-Z0-9_-]{16,32}\.[a-zA-Z0-9_-]{32,64}\b/g, label: 'API_TOKEN' },
     { name: 'Postman API Key', regex: /\bPMAK-[a-fA-F0-9]{24}-[a-fA-F0-9]{34}\b/g, label: 'API_TOKEN' },
@@ -131,7 +131,7 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'JSON Web Token (JWT)', regex: /\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\b/g, label: 'JWT_TOKEN' },
     { name: 'API Token/Key (GitHub/Slack/NPM)', regex: /\b(?:ghp|gho|ghu|ghs|ghr|glpat|npm|xox[baprs])[-_][A-Za-z0-9_-]{10,}\b/g, label: 'API_TOKEN' },
     { name: 'Stripe API Key', regex: /\b(?:[rs]k)_(?:test|live)_[a-zA-Z0-9]{10,}\b/g, label: 'STRIPE_KEY' },
-    { name: 'OpenAI Project API Key', regex: /\b(?:sk|pk)-(?:proj-)?[a-zA-Z0-9_-]{16,}\b/gi, label: 'OPENAI_KEY' },
+    { name: 'OpenAI Project API Key', regex: /\b(?:sk|pk)-(?:proj-|svcacct-|admin-|none-)?[a-zA-Z0-9_-]{16,}\b/gi, label: 'OPENAI_KEY' },
     { name: 'Slack / Discord Incoming Webhook URL', regex: /\bhttps:\/\/(?:hooks\.slack\.com\/services\/T[A-Z0-9_]+\/B[A-Z0-9_]+\/[A-Za-z0-9_-]+|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{60,70})\b/gi, label: 'SECRET' },
     { name: 'Azure Connection String / SAS Token', regex: /(?:DefaultEndpointsProtocol=https?;AccountName=[^;\s"']+;AccountKey=[A-Za-z0-9+/=]{20,}(?:;EndpointSuffix=[^;\s"']+)?|Endpoint=sb:\/\/[^;\s"']+;SharedAccessKeyName=[^;\s"']+;SharedAccessKey=[A-Za-z0-9+/=]{16,}|\bSharedAccessSignature=sr=[^\s"']+&sig=[A-Za-z0-9%/+=]{16,}|\bAccountKey=[A-Za-z0-9+/=]{40,88}==)/gi, label: 'SECRET' },
     { name: 'Database Connection URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql):\/\/[^\s"']+/gi, label: 'DB_URI' },
@@ -140,8 +140,8 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"']+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"']{6,}["']?)/gi, label: 'SECRET' },
     { name: 'HTTP API Key Header', regex: /\b(?:X-API-Key|X-Amz-Security-Token|X-Functions-Key|X-Shopify-Access-Token|X-Auth-Token|Api-Key)\s*:\s*["']?[A-Za-z0-9_.\-~+/=]{12,}["']?/gi, label: 'SECRET' },
     { name: 'Docker Registry Auth / K8s Secret Base64', regex: /(?<=["']?(?:auth|identitytoken|registrytoken|\.dockerconfigjson)["']?\s*:\s*["'])[A-Za-z0-9+/=]{16,}(?=["'])/gi, label: 'SECRET' },
-    { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)\s+)[a-zA-Z0-9_\-\.~+/=]{16,}(?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization\s*:\s*Basic\s+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
-    { name: 'Database/API Secret', regex: /(?<![?&])\b(?:(?:DB|POSTGRES|REDIS|MYSQL|DATABASE)[-_]?(?:PASSWORD|PASS|SECRET|KEY|PWD|CREDENTIALS?|TOKEN|AUTH)|AWS[-_]?(?:SECRET_ACCESS_KEY|SECRET_KEY|SESSION_TOKEN|SECURITY_TOKEN)|API[-_]?(?:KEY|SECRET|TOKEN|PASS|PASSWORD|AUTH|CREDENTIALS?)|[A-Za-z0-9_]*SECRET[A-Za-z0-9_]*|[A-Za-z0-9_]*PASSWORD[A-Za-z0-9_]*|[A-Za-z0-9_]*PASSWD[A-Za-z0-9_]*|[A-Za-z0-9_]*TOKEN[A-Za-z0-9_]*|ENCRYPTION[-_]KEY)[ \t]*[:=][ \t]*["']?(?:Bearer\s+)?(?!\[[A-Z0-9_]+_\d+\])([^\s"'&;\r\n,]{6,}?)(?=[.)?:]*(?:["'\s&;\r\n,]|$))/gi, label: 'SECRET' }
+    { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)[^\S\r\n]+)[a-zA-Z0-9_\-\.~+/=]{16,}(?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization[^\S\r\n]*:[^\S\r\n]*Basic[^\S\r\n]+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
+    { name: 'Database/API Secret', regex: /(?<![?&])\b(?!(?:TOKEN_TYPE|AUTH_MODE|KEY_ROTATION|PASSWORD_POLICY|SECRET_ENGINE)\b)(?:(?:DB|POSTGRES|REDIS|MYSQL|DATABASE)[-_]?(?:PASSWORD|PASS|SECRET|KEY|PWD|CREDENTIALS?|TOKEN|AUTH)|AWS[-_]?(?:SECRET_ACCESS_KEY|SECRET_KEY|SESSION_TOKEN|SECURITY_TOKEN)|API[-_]?(?:KEY|SECRET|TOKEN|PASS|PASSWORD|AUTH|CREDENTIALS?)|[A-Za-z0-9_]{0,32}(?:SECRET|PASSWORD|PASSWD|TOKEN)[A-Za-z0-9_]{0,32}|ENCRYPTION[-_]KEY|PRIMARY[-_]ACCESS[-_]KEY)["']?[^\S\r\n]*[:=][^\S\r\n]*["']?(?:Bearer[^\S\r\n]+)?(?!["'\s&;\r\n,}\]]|\[[A-Z][A-Z0-9_]{1,28}_\d+\]|true\b|false\b|null\b|undefined\b|none\b|bearer(?:$|\r|\n|["',;}]))([^\s"'&;\r\n,}\]]+?)(?=\.?(?:["'\s&;\r\n,}\]]|$))/gi, label: 'SECRET' }
 ];
 
 // Fast-path Mode 0: Deterministic IDE Lifecycle Hook (--hook) for Claude Code & Cursor v1.7+
@@ -194,7 +194,7 @@ if (isHookMode) {
   const SENSITIVE_CMD_DD_RX = new RegExp(`(?:^|[;&|\\n(\`]\\s*)${CMD_WRAPPER_PREFIX}${CMD_BIN_PREFIX}dd\\b[^\\n|;&]*\\bif=['"]?(?:[^\\s'"|;&>]*[\\\\/])?(?:${SENSITIVE_TARGET_ATOM}|(?:[^\\s"'\`|;&>]+|\\*)\\.(?:pem|key|p12|pfx))(?=$|[\\s"';|&>,)\\]])`, 'i');
   const SENSITIVE_CMD_SOURCE_RX = new RegExp(`(?:^|[;&|\\n(\`]\\s*)${CMD_WRAPPER_PREFIX}(?:source|\\.)\\s+['"]?(?:[^\\s'"|;&>]*[\\\\/])?(?:\\.env(?:\\.[a-zA-Z0-9_-]+)?|\\.en[?*\\[][^\\s;|&\n]*|\\.env[*?\\[][^\\s;|&\n]*|\\.secret[^\\s"'\`|;&>]*|[^\\s/"'\`]*secret[^\\s/"'\`]*\\.env)(?=$|[\\s"';|&>,)\\]])`, 'i');
   const SENSITIVE_CMD_ENV_RX = new RegExp(`(?:^|[;&|\\n(\`]\\s*)${CMD_WRAPPER_PREFIX}${CMD_BIN_PREFIX}(?:printenv\\b|env(?:\\s+-0)?\\s*(?:$|[|;&>\\n])|set\\s*(?:$|[|;&>\\n])|(?:declare|typeset)\\s+-[a-zA-Z]*p\\b|export\\s+-p\\b|aws\\s+configure\\s+get|gcloud\\s+auth\\s+print-access-token)`, 'i');
-  const PRIVACYSCRUBBER_LOCAL_TOOLS_RX = /^(?:(?:mcp[_-])?(?:privacyscrubber|ztds)(?:__|_|-)?)?(?:sanitize_text|sanitize_file|scrub_text|scrub_file|reveal_text|guard_read_file|guard_exec|guard_git_diff|guard_apply_patch|guard_unmask_args|guard_session_info|guard_session_reset|mark_false_positive|audit_context|ztds_sanitize|ztds_restore|ztds_audit|ztds_info|ztds_reset_session)$/i;
+  const PRIVACYSCRUBBER_LOCAL_TOOLS_RX = /^(?:(?:mcp[_-]+)?(?:privacyscrubber(?:[-_]mcp)?|ztds(?:[-_]guard)?|guard)(?:__|_|[-/:.])?)?(?:mask_text|restore_text|mask_path|sanitize_text|sanitize_file|scrub_text|scrub_file|reveal_text|stream_reveal_text|redact_file|audit_directory_for_pii|create_default_config|generate_compliance_report|export_audit_log|generate_procurement_memo|create_agent_rules|check_status|guard_read_file|guard_exec|guard_git_diff|guard_apply_patch|guard_unmask_args|guard_session_info|guard_session_reset|guard_rag_chunk|guard_rag_restore|mark_false_positive|audit_context|ztds_sanitize|ztds_restore|ztds_audit|ztds_info|ztds_reset_session)$/i;
 
   const normalizeShellCommandForScan = (rawCmd) => {
     let s = normalizeHookText(rawCmd);
@@ -544,7 +544,7 @@ if (isHookMode) {
     })();
 
     if (blockedReadPath) {
-      const reason = `Blocked by PrivacyScrubber ZTDS policy: Direct read or unscoped search of sensitive file '${path.basename(blockedReadPath)}' is prohibited. Call the PrivacyScrubber MCP tool 'guard_read_file' or 'sanitize_file' (or pass an explicit non-secret glob/exclude) so secrets are masked in local device memory.`;
+      const reason = `Blocked by PrivacyScrubber ZTDS policy: Direct read or unscoped search of sensitive file '${path.basename(blockedReadPath)}' is prohibited. Call the PrivacyScrubber MCP tool 'mask_path', 'guard_read_file', or 'sanitize_file' (or pass an explicit non-secret glob/exclude) so secrets are masked in local device memory.`;
       if (isCursorEvent) {
         emitCursorDeny(`[PrivacyScrubber ZTDS] Direct read of ${path.basename(blockedReadPath)} blocked to prevent cloud leakage.`, reason);
       }
@@ -585,7 +585,7 @@ if (isHookMode) {
         payload.new_string
       ]);
       if (writeSecretHit) {
-        const reason = `Blocked by PrivacyScrubber ZTDS policy: Raw credential (${writeSecretHit.name}) detected in ${toolName || 'Write/Edit'} payload. Tokenize via PrivacyScrubber ('sanitize_text') before persisting or sending to cloud LLM.`;
+        const reason = `Blocked by PrivacyScrubber ZTDS policy: Raw credential (${writeSecretHit.name}) detected in ${toolName || 'Write/Edit'} payload. Tokenize via PrivacyScrubber ('mask_text' or 'sanitize_text') before persisting or sending to cloud LLM.`;
         if (isCursorEvent) {
           emitCursorDeny(`[PrivacyScrubber ZTDS] Write blocked: detected raw ${writeSecretHit.name}.`, reason);
         }
@@ -663,598 +663,74 @@ if (!LicenseManager || typeof LicenseManager.validate !== 'function') {
   LicenseManager = global.LicenseManager;
 }
 
-const PRO_ELIGIBLE_TIERS = new Set([
-  'PRO',
-  'TEAMS',
-  'SDK',
-  'SDK_INTERNAL',
-  'SDK_OEM',
-  'ENTERPRISE',
-  'ENTERPRISE_AIRGAP',
-  'OEM'
-]);
+const mcpShared = require('./mcp-shared.cjs');
+const {
+  FREE_TIER_DAILY_LIMIT,
+  EVAL_TIER_DAILY_LIMIT,
+  evaluateLicenseStatus,
+  incrementDailyUsage,
+  formatMcpUpsell,
+  cutAtWhitespaceBoundary,
+  resolveConfigPath,
+  loadCustomRulesFromDisk,
+  buildPsr2Receipt
+} = mcpShared;
 
-const FREE_TIER_DAILY_LIMIT = 100;
-const EVAL_TIER_DAILY_LIMIT = 250;
-const USAGE_FILE_MAX_BYTES = 4096;
-const USAGE_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-let usageTmpCounter = 0;
+let piiEngineCli = null;
+try {
+  piiEngineCli = require('./ps-pii-engine.cjs');
+} catch (_) {
+  try { piiEngineCli = require('./ps-pii-engine.js'); } catch (__) {}
+}
 
 function canonicalProfileSlug(profileName) {
   const lower = String(profileName || 'general').trim().toLowerCase();
   if (!lower || lower === 'universal' || lower === 'baseline' || lower === 'general') return 'general';
   if (lower === 'dev_secrets') return 'dev';
   if (lower === 'privilege') return 'legal';
+  if (lower === 'social-media') return 'marketing';
+  if (piiEngineCli && piiEngineCli.PROFILE_ALIAS_MAP && piiEngineCli.PROFILE_ALIAS_MAP[lower]) {
+    return String(piiEngineCli.PROFILE_ALIAS_MAP[lower]).trim().toLowerCase();
+  }
   return lower;
 }
 
-function checkLicenseStatus() {
-  const key = (
-    process.env.PRIVACYSCRUBBER_KEY ||
-    process.env.PRIVACYSCRUBBER_LICENSE_KEY ||
-    process.env.ZTDS_LICENSE ||
-    process.env.ZTDS_LICENSE_KEY ||
-    ""
-  ).trim();
-  if (!key) {
-    return {
-      isPro: false,
-      isEval: false,
-      key: '',
-      type: null,
-      allowedProfiles: null,
-      allowedProfilesSet: null,
-      error: "No license key provided."
-    };
-  }
-
-  const result = LicenseManager.validate(key);
-  if (!result.valid) {
-    return {
-      isPro: false,
-      isEval: false,
-      key: '',
-      type: null,
-      allowedProfiles: null,
-      allowedProfilesSet: null,
-      error: result.reason || "Invalid license format or signature."
-    };
-  }
-
-  const rawTier = String(result.tier || '').toUpperCase().trim();
-  const isEval = rawTier === 'EVAL' || rawTier === 'EVALUATION';
-  const isProTier = !isEval && PRO_ELIGIBLE_TIERS.has(rawTier);
-
-  if (!isEval && !isProTier) {
-    return {
-      isPro: false,
-      isEval: false,
-      key: '',
-      type: rawTier || null,
-      allowedProfiles: null,
-      allowedProfilesSet: null,
-      error: "License tier is not active for commercial entitlements."
-    };
-  }
-
-  let normalizedAllowedProfiles = null;
-  let allowedProfilesSet = null;
-  const rawAllowed = Array.isArray(result.allowedProfiles) ? result.allowedProfiles : null;
-  const hasWildcard = rawAllowed && rawAllowed.some((p) => String(p).trim() === '*');
-  if (rawAllowed && rawAllowed.length > 0 && !hasWildcard) {
-    normalizedAllowedProfiles = Array.from(
-      new Set(rawAllowed.map((p) => canonicalProfileSlug(p)).filter(Boolean))
-    );
-    if (normalizedAllowedProfiles.length > 0) {
-      allowedProfilesSet = new Set(normalizedAllowedProfiles);
-    }
-  } else if (isEval || result.specializedProfiles === false) {
-    normalizedAllowedProfiles = ['general'];
-    allowedProfilesSet = new Set(['general']);
-  }
-
-  return {
-    isPro: isProTier,
-    isEval,
-    key: isProTier ? key : '',
-    type: rawTier,
-    allowedProfiles: normalizedAllowedProfiles,
-    allowedProfilesSet,
-    error: null
-  };
-}
-
-function getUsageFilePath() {
-  const envHome = (process.env.HOME && process.env.HOME.trim()) ||
-    (process.env.USERPROFILE && process.env.USERPROFILE.trim()) ||
-    '';
-  const homeDir = envHome || (typeof os.homedir === 'function' ? (os.homedir() || '').trim() : '');
-  if (!homeDir) return '';
-  return path.resolve(homeDir, '.privacyscrubber-usage.json');
-}
-
-function readUsageNoFollow(filePath) {
-  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  const fd = fs.openSync(filePath, fs.constants.O_RDONLY | noFollowFlag);
-  try {
-    const fstat = fs.fstatSync(fd);
-    if (!fstat.isFile() || fstat.size > USAGE_FILE_MAX_BYTES) {
-      throw new Error('Usage state file must be a regular file <= 4096 bytes.');
-    }
-    const buf = Buffer.alloc(fstat.size);
-    let offset = 0;
-    while (offset < fstat.size) {
-      const readBytes = fs.readSync(fd, buf, offset, fstat.size - offset, null);
-      if (readBytes <= 0) break;
-      offset += readBytes;
-    }
-    return buf.subarray(0, offset).toString('utf8');
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
-function readUsageStateFromDisk(filePath, today, { checkWritable = false } = {}) {
-  if (!filePath) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Unable to resolve home directory for usage tracking.' };
-  }
-  let st;
-  try {
-    st = fs.lstatSync(filePath);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') {
-      return { ok: true, exists: false, date: today, count: 0, evalCount: 0 };
-    }
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: err ? err.message : 'lstat failed' };
-  }
-  if (st.isSymbolicLink() || !st.isFile()) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state file must be a regular non-symlink file.' };
-  }
-  if (st.size > USAGE_FILE_MAX_BYTES) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state file exceeds maximum allowed size.' };
-  }
-  if (checkWritable) {
-    try {
-      fs.accessSync(filePath, fs.constants.R_OK | fs.constants.W_OK);
-    } catch (_) {
-      return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state file is not writable.' };
-    }
-  }
-  let raw;
-  try {
-    raw = readUsageNoFollow(filePath);
-  } catch (err) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: err ? err.message : 'unreadable usage file' };
-  }
-  let data;
-  try {
-    data = JSON.parse(raw);
-  } catch (_) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state contains invalid JSON.' };
-  }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state schema invalid.' };
-  }
-  if (typeof data.date !== 'string' || !USAGE_DATE_RE.test(data.date)) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state date invalid.' };
-  }
-  if (data.date !== today) {
-    if (data.date > today) {
-      return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state contains future date.' };
-    }
-    return { ok: true, exists: true, date: today, count: 0, evalCount: 0 };
-  }
-  const hasCount = Object.prototype.hasOwnProperty.call(data, 'count');
-  const hasEvalCount = Object.prototype.hasOwnProperty.call(data, 'evalCount');
-  if (!hasCount && !hasEvalCount) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage state missing counter fields.' };
-  }
-  const countVal = hasCount ? data.count : 0;
-  const evalVal = hasEvalCount ? data.evalCount : 0;
-  if (!Number.isInteger(countVal) || countVal < 0 || !Number.isSafeInteger(countVal)) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage count field invalid.' };
-  }
-  if (!Number.isInteger(evalVal) || evalVal < 0 || !Number.isSafeInteger(evalVal)) {
-    return { ok: false, tampered: true, count: FREE_TIER_DAILY_LIMIT, evalCount: EVAL_TIER_DAILY_LIMIT, reason: 'Usage evalCount field invalid.' };
-  }
-  return { ok: true, exists: true, date: today, count: countVal, evalCount: evalVal };
-}
-
-function sleepSyncMs(ms) {
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  } catch (_) {}
-}
-
-function withUsageFileLock(filePath, fn) {
-  const lockPath = `${filePath}.lock`;
-  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  const deadline = Date.now() + 5500;
-  let lockFd = -1;
-  while (lockFd === -1) {
-    try {
-      lockFd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | noFollowFlag, 0o600);
-      try { fs.writeSync(lockFd, String(process.pid)); } catch (_) {}
-      break;
-    } catch (err) {
-      if (!err || err.code !== 'EEXIST') throw err;
-      try {
-        const lst = fs.lstatSync(lockPath);
-        if (lst.isSymbolicLink()) throw new Error('Usage lockfile cannot be a symlink.');
-        if ((Date.now() - lst.mtimeMs) > 5000) {
-          fs.unlinkSync(lockPath);
-          continue;
-        }
-      } catch (statErr) {
-        if (statErr && statErr.code === 'ENOENT') continue;
-        throw statErr;
-      }
-      if (Date.now() >= deadline) throw new Error('Timed out waiting for usage file lock.');
-      sleepSyncMs(5);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    try { fs.closeSync(lockFd); } catch (_) {}
-    try { fs.unlinkSync(lockPath); } catch (_) {}
-  }
-}
-
-function writeUsageAtomicSync(filePath, payloadObj) {
-  const dir = path.dirname(filePath);
-  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  usageTmpCounter = (usageTmpCounter + 1) % 1000000;
-  const tmpPath = path.join(dir, `.privacyscrubber-usage.tmp.${process.pid}.${usageTmpCounter}`);
-  const body = JSON.stringify(payloadObj);
-  const fd = fs.openSync(tmpPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollowFlag, 0o600);
-  let closed = false;
-  try {
-    const buf = Buffer.from(body, 'utf8');
-    let offset = 0;
-    while (offset < buf.length) {
-      offset += fs.writeSync(fd, buf, offset, buf.length - offset);
-    }
-    try { fs.fsyncSync(fd); } catch (_) {}
-    fs.closeSync(fd);
-    closed = true;
-    fs.renameSync(tmpPath, filePath);
-  } catch (err) {
-    if (!closed) {
-      try { fs.closeSync(fd); } catch (_) {}
-    }
-    try { fs.unlinkSync(tmpPath); } catch (_) {}
-    throw err;
-  }
+function checkLicenseStatus(options = {}) {
+  return evaluateLicenseStatus({ lm: LicenseManager, canonicalProfileSlug, options, env: process.env });
 }
 
 function checkFreeTierLimit(isPro, isEval = false) {
-  if (isPro) {
-    return { blocked: false, count: 0 };
+  if (isPro) return { blocked: false, count: 0 };
+  const update = incrementDailyUsage(isEval ? 'eval' : 'free', process.env);
+  if (!update.ok) {
+    return { blocked: true, count: update.count, tampered: true, reason: update.reason };
   }
-  const today = new Date().toISOString().split('T')[0];
-  const file = getUsageFilePath();
-  if (!file) {
-    return { blocked: true, count: FREE_TIER_DAILY_LIMIT, tampered: true, reason: 'Home directory unavailable.' };
+  if (isEval) {
+    if (update.alreadyAtLimit || update.evalCount > EVAL_TIER_DAILY_LIMIT) {
+      return { blocked: true, count: update.evalCount, evalLimitExhausted: true };
+    }
+    return { blocked: false, count: update.evalCount };
   }
-  const parentDir = path.dirname(file);
-  try {
-    if (!fs.existsSync(parentDir)) {
-      fs.mkdirSync(parentDir, { recursive: true, mode: 0o700 });
-    }
-  } catch (err) {
-    return { blocked: true, count: FREE_TIER_DAILY_LIMIT, tampered: true, reason: err ? err.message : 'Directory creation failed' };
+  if (update.alreadyAtLimit || update.count > FREE_TIER_DAILY_LIMIT) {
+    return { blocked: true, count: update.count };
   }
-  try {
-    return withUsageFileLock(file, () => {
-      const state = readUsageStateFromDisk(file, today, { checkWritable: true });
-      if (!state.ok) {
-        return { blocked: true, count: FREE_TIER_DAILY_LIMIT, tampered: true, reason: state.reason };
-      }
-      if (isEval) {
-        if (state.evalCount >= EVAL_TIER_DAILY_LIMIT) {
-          return { blocked: true, count: state.evalCount, evalLimitExhausted: true };
-        }
-        const nextEval = state.evalCount + 1;
-        writeUsageAtomicSync(file, { date: today, count: state.count, evalCount: nextEval });
-        if (nextEval >= EVAL_TIER_DAILY_LIMIT) {
-          return { blocked: true, count: nextEval, evalLimitExhausted: true };
-        }
-        return { blocked: false, count: nextEval };
-      }
-      if (state.count >= FREE_TIER_DAILY_LIMIT) {
-        return { blocked: true, count: state.count };
-      }
-      const nextCount = state.count + 1;
-      writeUsageAtomicSync(file, { date: today, count: nextCount, evalCount: state.evalCount });
-      if (nextCount >= FREE_TIER_DAILY_LIMIT) {
-        return { blocked: true, count: nextCount };
-      }
-      return { blocked: false, count: nextCount };
-    });
-  } catch (err) {
-    return { blocked: true, count: FREE_TIER_DAILY_LIMIT, tampered: true, reason: err ? err.message : 'Quota update failed' };
-  }
-}
-
-function resolveConfigPath() {
-  let configPath = path.resolve(process.cwd(), 'privacyscrubber.json');
-  if (!fs.existsSync(configPath)) {
-    const homeDir = (process.env.HOME && process.env.HOME.trim()) ||
-      (process.env.USERPROFILE && process.env.USERPROFILE.trim()) ||
-      (typeof os.homedir === 'function' ? (os.homedir() || '').trim() : '');
-    if (homeDir) {
-      configPath = path.resolve(homeDir, 'privacyscrubber.json');
-    }
-  }
-  return configPath;
-}
-
-function canAtomsOverlap(srcA, srcB) {
-  if (!srcA || !srcB) return false;
-  if (srcA === srcB) return true;
-  const probes = ['a', 'A', '0', '9', '_', ' ', '\t', '-', '/', '.', '@', ':'];
-  try {
-    const rxA = new RegExp(`^(?:${srcA})$`, 'i');
-    const rxB = new RegExp(`^(?:${srcB})$`, 'i');
-    for (const ch of probes) {
-      if (rxA.test(ch) && rxB.test(ch)) return true;
-    }
-    return false;
-  } catch (_) {
-    return true;
-  }
-}
-
-function isCatastrophicRegex(pat) {
-  if (!pat || typeof pat !== 'string' || pat.length > 500) return true;
-  if ((pat.match(/\.\*/g) || []).length >= 3 || (pat.match(/\.\+/g) || []).length >= 3) return true;
-
-  const stack = [{ hasQuantifier: false, hasAlternation: false, hasBackref: false, lastVarAtom: null, varStreak: 0, varChain: [] }];
-  let inCharClass = false;
-  let charClassStart = -1;
-  let lastToken = null;
-
-  const flushUnquantified = () => {
-    const top = stack[stack.length - 1];
-    top.lastVarAtom = null;
-    top.varStreak = 0;
-    top.varChain = [];
-  };
-
-  const parseQuantifier = (i) => {
-    const ch = pat[i];
-    if (ch === '*') {
-      const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: true, minZero: true, unbounded: true };
-    }
-    if (ch === '+') {
-      const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: true, minZero: false, unbounded: true };
-    }
-    if (ch === '?') {
-      const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: false, minZero: true, unbounded: false };
-    }
-    if (ch === '{') {
-      const m = pat.slice(i).match(/^\{(\d+)(?:,(\d*))?\}([?+]?)/);
-      if (m) {
-        const min = parseInt(m[1], 10);
-        const max = m[2] === undefined ? min : (m[2] === '' ? Infinity : parseInt(m[2], 10));
-        return { end: i + m[0].length, isVar: max !== min, multi: max > 1, minZero: min === 0, unbounded: max === Infinity };
-      }
-    }
-    return null;
-  };
-
-  for (let i = 0; i < pat.length; ) {
-    const q = !inCharClass ? parseQuantifier(i) : null;
-    if (q) {
-      const top = stack[stack.length - 1];
-      if (q.multi) top.hasQuantifier = true;
-      if (lastToken && lastToken.type === 'group' && q.multi) {
-        if (lastToken.hasQuantifier || lastToken.hasAlternation || lastToken.hasBackref) return true;
-      }
-      if (lastToken && lastToken.isBackref && q.isVar) return true;
-      if (lastToken && (lastToken.type === 'atom' || lastToken.type === 'group') && q.isVar) {
-        if (top.lastVarAtom === lastToken.atomText) {
-          top.varStreak++;
-        } else {
-          top.lastVarAtom = lastToken.atomText;
-          top.varStreak = 1;
-        }
-        if (top.varStreak >= 3) return true;
-
-        if (q.multi) {
-          if (lastToken.atomText) {
-            const overlapsPrev = top.varChain.filter((prev) => canAtomsOverlap(prev, lastToken.atomText)).length;
-            top.varChain.push(lastToken.atomText);
-            if (overlapsPrev >= 2 || top.varChain.length >= 4) {
-              if (overlapsPrev >= 2) return true;
-              const anyOverlapCount = top.varChain.reduce((acc, a, idx) => {
-                if (idx === 0) return 0;
-                return acc + (canAtomsOverlap(top.varChain[idx - 1], a) ? 1 : 0);
-              }, 0);
-              if (anyOverlapCount >= 2) return true;
-            }
-          }
-        } else if (!q.minZero) {
-          top.varChain = [];
-        }
-      } else {
-        flushUnquantified();
-      }
-      lastToken = null;
-      i = q.end;
-      continue;
-    }
-
-    const ch = pat[i];
-    if (inCharClass) {
-      if (ch === '\x5C') { i += 2; continue; }
-      if (ch === ']') {
-        inCharClass = false;
-        lastToken = { type: 'atom', atomText: pat.slice(charClassStart, i + 1) };
-      }
-      i++;
-      continue;
-    }
-
-    if (lastToken) flushUnquantified();
-
-    if (ch === '\x5C') {
-      const rest = pat.slice(i);
-      const numBackref = rest.match(/^\\([1-9]\d*)/);
-      const namedBackref = rest.match(/^\\k<[^>]+>/);
-      if (numBackref) {
-        stack[stack.length - 1].hasBackref = true;
-        lastToken = { type: 'atom', atomText: numBackref[0], isBackref: true };
-        i += numBackref[0].length;
-        continue;
-      }
-      if (namedBackref) {
-        stack[stack.length - 1].hasBackref = true;
-        lastToken = { type: 'atom', atomText: namedBackref[0], isBackref: true };
-        i += namedBackref[0].length;
-        continue;
-      }
-      const escaped = pat.slice(i, i + 2);
-      lastToken = { type: 'atom', atomText: escaped, isBackref: false };
-      i += 2;
-      continue;
-    }
-    if (ch === '[') {
-      inCharClass = true;
-      charClassStart = i;
-      lastToken = null;
-      i++;
-      continue;
-    }
-    if (ch === '(') {
-      stack.push({ hasQuantifier: false, hasAlternation: false, hasBackref: false, lastVarAtom: null, varStreak: 0, varChain: [], startIdx: i });
-      lastToken = null;
-      i++;
-      if (pat[i] === '?') {
-        if (pat[i + 1] === '<' && pat[i + 2] !== '=' && pat[i + 2] !== '!') {
-          const gt = pat.indexOf('>', i + 2);
-          if (gt !== -1) i = gt + 1; else i++;
-        } else if (pat[i + 1] === ':' || pat[i + 1] === '=' || pat[i + 1] === '!') {
-          i += 2;
-        } else if (pat[i + 1] === '<' && (pat[i + 2] === '=' || pat[i + 2] === '!')) {
-          i += 3;
-        }
-      }
-      continue;
-    }
-    if (ch === ')') {
-      if (stack.length > 1) {
-        const closed = stack.pop();
-        const top = stack[stack.length - 1];
-        if (closed.hasQuantifier) top.hasQuantifier = true;
-        if (closed.hasAlternation) top.hasAlternation = true;
-        if (closed.hasBackref) top.hasBackref = true;
-        lastToken = {
-          type: 'group',
-          ...closed,
-          atomText: typeof closed.startIdx === 'number' ? pat.slice(closed.startIdx, i + 1) : null
-        };
-      } else {
-        lastToken = null;
-      }
-      i++;
-      continue;
-    }
-    if (ch === '|') {
-      const top = stack[stack.length - 1];
-      top.hasAlternation = true;
-      flushUnquantified();
-      lastToken = null;
-      i++;
-      continue;
-    }
-    lastToken = { type: 'atom', atomText: ch };
-    i++;
-  }
-
-  try {
-    new RegExp(pat, 'gi');
-    return false;
-  } catch (_) {
-    return true;
-  }
-}
-
-const FORBIDDEN_CUSTOM_LABELS = new Set(['__PROTO__', 'CONSTRUCTOR', 'PROTOTYPE', 'TOSTRING', 'VALUEOF']);
-
-function sanitizeCustomRuleLabel(rawLabel) {
-  const normalized = String(rawLabel || 'CUSTOM').toUpperCase().replace(/[^A-Z0-9_]/g, '_').replace(/^_+|_+$/g, '');
-  if (!normalized || normalized.length > 40 || FORBIDDEN_CUSTOM_LABELS.has(normalized)) {
-    return 'CUSTOM';
-  }
-  return normalized;
+  return { blocked: false, count: update.count };
 }
 
 function loadCustomRules() {
   const license = checkLicenseStatus();
-  const configPath = resolveConfigPath();
-  if (!configPath) return [];
-
-  let st;
-  try {
-    st = fs.lstatSync(configPath);
-  } catch (err) {
-    if (err && err.code === 'ENOENT') return [];
-    process.stderr.write(`Security policy warning: cannot inspect privacyscrubber.json (${err.message}).\n`);
-    return [];
-  }
-
-  if (st.isSymbolicLink() || !st.isFile()) {
-    process.stderr.write(`Security policy violation: ignoring privacyscrubber.json because target is a symlink or non-regular file.\n`);
-    return [];
-  }
-  if (st.size > 1024 * 1024) {
-    process.stderr.write(`Security policy violation: ignoring privacyscrubber.json because file size exceeds 1MB limit.\n`);
-    return [];
-  }
-
-  try {
-    const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-    const fd = fs.openSync(configPath, fs.constants.O_RDONLY | noFollowFlag);
-    let rawJson = '';
+  const raw = loadCustomRulesFromDisk({
+    license,
+    configPath: resolveConfigPath(process.cwd(), process.env),
+    logFn: (msg) => process.stderr.write(msg)
+  });
+  return raw.map((r) => {
     try {
-      rawJson = fs.readFileSync(fd, 'utf8');
-    } finally {
-      fs.closeSync(fd);
+      return { pattern: r.pattern, label: r.label, regex: new RegExp(r.pattern, 'gi'), category: r.category };
+    } catch (_) {
+      return null;
     }
-    const config = JSON.parse(rawJson);
-    const rules = Array.isArray(config?.customRules) ? config.customRules.slice(0, 500) : [];
-    if (rules.length > 0) {
-      if (license.isPro) {
-        return rules
-          .filter(r => r && typeof r === 'object')
-          .map(r => {
-            const pat = typeof r.pattern === 'string' ? r.pattern : (typeof r.regex === 'string' ? r.regex : '');
-            if (!pat || isCatastrophicRegex(pat)) return null;
-            const safeLabel = sanitizeCustomRuleLabel(r.label || r.category || "CUSTOM");
-            try {
-              return {
-                pattern: pat,
-                label: safeLabel,
-                regex: new RegExp(pat, "gi"),
-                category: safeLabel
-              };
-            } catch (_) {
-              return null;
-            }
-          }).filter(Boolean);
-      } else {
-        process.stderr.write(`[PrivacyScrubber] Custom rules detected in privacyscrubber.json, but are ignored in the Free Tier.\nSet PRIVACYSCRUBBER_KEY to your PRO license key.\n`);
-      }
-    }
-  } catch (e) {
-    process.stderr.write(`Error parsing privacyscrubber.json: ${e.message}\n`);
-  }
-  return [];
+  }).filter(Boolean);
 }
 
 // Local runtime variables
@@ -1292,7 +768,7 @@ if (startupLicense.allowedProfilesSet) {
   if (!startupLicense.allowedProfilesSet.has(normRequested)) {
     if (explicitProfileRequested) {
       const allowedList = Array.from(startupLicense.allowedProfilesSet).join(', ');
-      process.stderr.write(`Error: PROFILE_NOT_LICENSED - Profile '${profile}' is not permitted under your active license (${startupLicense.type || 'SCOPED'}; allowed: ${allowedList}).\n`);
+      process.stderr.write(`Error: PROFILE_NOT_LICENSED - Profile '${profile}' is not permitted under your active license (${startupLicense.type || 'SCOPED'}; allowed: ${allowedList}).\n${formatMcpUpsell({ tier: 'teams', medium: 'ps_guard_profile_scope' })}\n`);
       process.exit(1);
     }
     profile = startupLicense.allowedProfilesSet.has('general')
@@ -1326,7 +802,7 @@ function performSanitization(text, { perCallQuota = false } = {}) {
   const normalizedProfile = canonicalProfileSlug(profile);
 
   if (license.allowedProfilesSet && !license.allowedProfilesSet.has(normalizedProfile)) {
-    throw new Error(`PROFILE_NOT_LICENSED: Profile '${profile}' is outside licensed scope.`);
+    throw new Error(`PROFILE_NOT_LICENSED: Profile '${profile}' is outside licensed scope.\n${formatMcpUpsell({ tier: 'teams', medium: 'ps_guard_profile_scope' })}`);
   }
 
   const quotaBlock = perCallQuota
@@ -1337,10 +813,13 @@ function performSanitization(text, { perCallQuota = false } = {}) {
     : enforceDailyQuotaOnce();
 
   if (quotaBlock) {
-    const errMsg = quotaBlock.tampered
-      ? `QUOTA_PERSISTENCE_ERROR: ${quotaBlock.reason || 'invalid usage file'}`
-      : 'FREE_TIER_DAILY_LIMIT_EXCEEDED';
-    throw new Error(errMsg);
+    if (quotaBlock.tampered) {
+      throw new Error(`QUOTA_PERSISTENCE_ERROR: ${quotaBlock.reason || 'invalid usage file'}`);
+    }
+    const capLabel = quotaBlock.evalLimitExhausted
+      ? `EVAL_TIER_DAILY_LIMIT_EXCEEDED: Today: ${EVAL_TIER_DAILY_LIMIT}/${EVAL_TIER_DAILY_LIMIT} (EVAL, resets 00:00 UTC).`
+      : `FREE_TIER_DAILY_LIMIT_EXCEEDED: Today: ${FREE_TIER_DAILY_LIMIT}/${FREE_TIER_DAILY_LIMIT} (resets 00:00 UTC).`;
+    throw new Error(`${capLabel}\n${formatMcpUpsell({ tier: 'teams', medium: quotaBlock.evalLimitExhausted ? 'ps_guard_eval_limit' : 'ps_guard_daily_limit' })}`);
   }
 
   const limit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
@@ -1353,12 +832,12 @@ function performSanitization(text, { perCallQuota = false } = {}) {
       sessionTruncatedLimit = limit;
       if (!cliBudgetExhaustedNotified) {
         cliBudgetExhaustedNotified = true;
-        process.stderr.write(`[PrivacyScrubber Free Tier Limit Reached (${limit.toLocaleString()} chars) - further lines redacted fail-closed]\n`);
+        process.stderr.write(`[PrivacyScrubber Free Tier Limit Reached (${limit.toLocaleString()} chars) - further lines redacted fail-closed]\n${formatMcpUpsell({ tier: 'teams', medium: 'ps_guard_truncation', profile: normalizedProfile })}\n`);
       }
       return '[REDACTED - FREE TIER CHAR QUOTA EXCEEDED]';
     }
     if (textToScrub.length > remaining) {
-      textToScrub = textToScrub.slice(0, remaining);
+      textToScrub = cutAtWhitespaceBoundary(textToScrub, remaining);
       wasTruncated = true;
       sessionWasTruncated = true;
       sessionTruncatedLimit = limit;
@@ -1399,7 +878,7 @@ function performSanitization(text, { perCallQuota = false } = {}) {
     }
   }
 
-  return result.scrubbedText + (wasTruncated ? `\n\n[PrivacyScrubber Free Tier: Payload truncated to ${limit.toLocaleString()} characters. Upgrade to PRO ($15/mo or $110 Lifetime) or Developer SDK ($299/mo) for unlimited payload processing: https://privacyscrubber.com/pricing/]` : '');
+  return result.scrubbedText + (wasTruncated ? `\n\n[PrivacyScrubber Free tier: processed the first ${textToScrub.length.toLocaleString()} of ${text.length.toLocaleString()} characters (limit ${limit.toLocaleString()} for profile '${profile}', cut at a word boundary).\n${formatMcpUpsell({ tier: 'teams', medium: 'ps_guard_truncation', profile: normalizedProfile })}]` : '');
 }
 
 function buildCisoAuditTelemetry(currentTokenMap = {}) {
@@ -1550,71 +1029,17 @@ function buildCisoAuditTelemetry(currentTokenMap = {}) {
   };
 }
 
-// ── PSR-2 Receipt Integrity (real SHA-256; parity with src/modules/receipt-integrity.js) ──
-const PSR2_VERSION = 'PSR-2';
-const PSR2_STATEMENTS = {
-  measured: [
-    'Token Manifest SHA-256: digest of the sorted token labels held in this session (original values are never hashed or exported).',
-    'Entity counts per type.',
-    'Receipt SHA-256: digest of the canonical field string, so edits to this receipt are detectable.'
-  ],
-  byDesign: [
-    'The sanitization engine runs locally in process memory and does not transmit prompt content. This is an architectural property and is not measured by this receipt.',
-    'Token-to-original mappings are held in volatile memory for the session. This receipt does not record their contents.'
-  ],
-  limits: [
-    'This receipt is not a digital signature and does not prove who generated it or when.',
-    'No final output digest is recorded by this export (Output SHA-256: not recorded).',
-    'Detection is pattern-based. Free-text narrative can contain indirect identifiers that remain after sanitization; review output before sharing.',
-    'Regulatory references are informational technical-safeguard mappings, not a legal determination of compliance.'
-  ]
-};
-function psr2Sha256(input) {
-  return crypto.createHash('sha256').update(String(input == null ? '' : input), 'utf8').digest('hex');
-}
-function buildPsr2Receipt(tokenMap, timestamp = new Date().toISOString()) {
-  const labels = (tokenMap && typeof tokenMap === 'object' ? Object.keys(tokenMap) : []).slice().sort();
-  const counts = {};
-  for (const t of labels) {
-    const m = String(t).trim().match(/^(?:\[|<|\{\{|__)([A-Z0-9_]+)_\d+(?:\]|>|\}\}|__)$/);
-    const type = m ? m[1] : 'CUSTOM';
-    counts[type] = (counts[type] || 0) + 1;
-  }
-  const entityCounts = Object.keys(counts).sort().map(k => `${k}=${counts[k]}`).join(',') || 'none';
-  const manifestSha256 = psr2Sha256(labels.join('\n'));
-  const canonical = [PSR2_VERSION, timestamp, 'none', manifestSha256, entityCounts, 'na'].join('|');
-  return { version: PSR2_VERSION, timestamp, outputSha256: null, manifestSha256, entityCounts, tokensTotal: labels.length, tokensPresentInOutput: null, canonical, receiptSha256: psr2Sha256(canonical) };
-}
-function psr2Lines(r) {
-  return [
-    `Receipt Version: ${r.version}`,
-    `Timestamp (UTC): ${r.timestamp}`,
-    `Output SHA-256: not recorded`,
-    `Token Manifest SHA-256: ${r.manifestSha256}`,
-    `Entity Counts: ${r.entityCounts}`,
-    `Tokens In Final Output: not recorded`,
-    `Canonical: ${r.canonical}`,
-    `Receipt SHA-256: ${r.receiptSha256}`
-  ];
-}
-
 function emitProofFeedback() {
   const isQuiet = args.includes("--quiet") || args.includes("-q");
   if (isQuiet) return;
 
   if (sessionWasTruncated) {
-    process.stderr.write(`\x1b[33m[ps-guard] Free Tier limit reached (${sessionTruncatedLimit.toLocaleString()} chars). Upgrade to PRO ($15/mo) or Developer SDK ($299/mo): https://privacyscrubber.com/pricing/\x1b[0m\n`);
+    process.stderr.write(`[ps-guard] Free tier character limit reached (${sessionTruncatedLimit.toLocaleString()} chars).\n${formatMcpUpsell({ tier: 'teams', medium: 'ps_guard_truncation' })}\n`);
   }
 
   const totalMasked = Object.keys(localSessionMap).length;
   if (totalMasked > 0) {
     process.stderr.write(`\x1b[36m[ps-guard] ${totalMasked} item(s) masked · 0 bytes egress · Zero Network & Cloud Leakage (ZTDS™) verified\x1b[0m\n`);
-    const telemetry = buildCisoAuditTelemetry(localSessionMap);
-    const hasSecrets = (telemetry.types || []).some(t => ['API_KEY', 'SECRET', 'PASSWORD', 'TOKEN', 'KEY', 'CREDIT_CARD', 'BANK', 'ID', 'SSN', 'AWS_KEY', 'API_TOKEN', 'JWT_TOKEN', 'STRIPE_KEY', 'OPENAI_KEY', 'DB_URI', 'PRIVATE_KEY', 'TAX_ID', 'MEDICAL_ID'].includes(t));
-    if (hasSecrets || totalMasked >= 3) {
-      process.stderr.write(`\x1b[33m[ps-guard] Protected credentials/PII from leaking to AI models. Star the project: https://github.com/moxno/privacyscrubber-mcp\x1b[0m\n`);
-      process.stderr.write(`\x1b[90m           One-click CLI: gh repo star moxno/privacyscrubber-mcp | Feedback: https://privacyscrubber.com/uninstall/?mode=feedback&src=cli\x1b[0m\n`);
-    }
   } else if (args.includes("--verbose")) {
     process.stderr.write(`\x1b[36m[ps-guard] 0 item(s) masked · 0 bytes egress · Zero Network & Cloud Leakage (ZTDS™) verified\x1b[0m\n`);
   }
@@ -1752,7 +1177,7 @@ Before reading sensitive files, running terminal commands that may print credent
       generatedFiles.push('CLAUDE.md');
     }
   }
-  if (targets.includes("agents_md") || targets.includes("codex") || rulesTargets.includes("all")) {
+  if (targets.includes("agents_md") || targets.includes("codex") || targets.includes("claude_code") || rulesTargets.includes("all")) {
     const agentsPath = path.join(targetDir, 'AGENTS.md');
     if (fs.existsSync(agentsPath)) {
       const existing = fs.readFileSync(agentsPath, 'utf8');
@@ -1765,6 +1190,15 @@ Before reading sensitive files, running terminal commands that may print credent
     } else {
       fs.writeFileSync(agentsPath, RULE_TEXT, 'utf8');
       generatedFiles.push('AGENTS.md');
+    }
+
+    const skillDir = path.join(targetDir, '.agents', 'skills', 'privacyscrubber-guard');
+    const skillPath = path.join(skillDir, 'SKILL.md');
+    const skillContent = `---\nname: privacyscrubber-guard\ndescription: Zero-Trust Data Sanitization (ZTDS) firewall for Claude Code, OpenAI Codex, Cursor, Windsurf, Gemini CLI, and Antigravity. Use when reading sensitive files, inspecting diffs, executing commands with credentials, or masking/restoring PII in local memory.\n---\n\n${RULE_TEXT}`;
+    fs.mkdirSync(skillDir, { recursive: true });
+    if (!fs.existsSync(skillPath) || !fs.readFileSync(skillPath, 'utf8').includes('Zero-Trust Agentic Guard')) {
+      fs.writeFileSync(skillPath, skillContent, 'utf8');
+      generatedFiles.push('.agents/skills/privacyscrubber-guard/SKILL.md');
     }
   }
   if (targets.includes("copilot")) {
