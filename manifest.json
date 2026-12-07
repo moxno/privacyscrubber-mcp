@@ -1,7 +1,7 @@
 {
   "manifest_version": "0.3",
   "name": "privacyscrubber/pii-masking-mcp",
-  "version": "2.5.7",
+  "version": "2.5.8",
   "description": "Local PII & secrets firewall MCP server for Claude, Cursor, Windsurf, and AI agents. Hide API keys and customer data on your device before prompts leave your machine and restore real values locally.",
   "author": {
     "name": "PrivacyScrubber",

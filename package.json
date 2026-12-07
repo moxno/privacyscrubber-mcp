@@ -1,6 +1,6 @@
 {
   "name": "@privacyscrubber/mcp-server",
-  "version": "2.5.7",
+  "version": "2.5.8",
   "mcpName": "io.github.moxno/privacyscrubber-mcp",
   "description": "Local PII & secrets firewall MCP server for Claude, Cursor, Windsurf, and AI agents. Hide API keys and customer data on your device before prompts leave your machine and restore real values locally.",
   "main": "index.js",

@@ -28,7 +28,7 @@ const cmdIndex = args.indexOf("--");
 
 if (args.includes("--version") || args.includes("-v")) {
   const pkgPath = path.resolve(__dirname, './package.json');
-  let version = '2.5.7';
+  let version = '2.5.8';
   try { version = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version; } catch (_) {}
   console.log(`ps-guard / pii-masking-run v${version} (PrivacyScrubber MCP)`);
   process.exit(0);
@@ -881,7 +881,7 @@ function performSanitization(text, { perCallQuota = false } = {}) {
   return result.scrubbedText + (wasTruncated ? `\n\n[PrivacyScrubber Free tier: processed the first ${textToScrub.length.toLocaleString()} of ${text.length.toLocaleString()} characters (limit ${limit.toLocaleString()} for profile '${profile}', cut at a word boundary).\n${formatMcpUpsell({ tier: 'teams', medium: 'ps_guard_truncation', profile: normalizedProfile })}]` : '');
 }
 
-function buildCisoAuditTelemetry(currentTokenMap = {}) {
+function buildCisoAuditTelemetry(currentTokenMap = {}, extraStats = {}) {
   // Cross-plane classification SSOT (keep identical in src/modules/audit-telemetry.js, mcp-server/index.js,
   // mcp-server/pii-masking-run.js, npm-sdk/index.js, npm-sdk/browser.js; parity: tests/test-swarm-v1-engine-parity.js)
   const TELEMETRY_TYPE_SETS = {
@@ -1014,6 +1014,32 @@ function buildCisoAuditTelemetry(currentTokenMap = {}) {
     return lower.replace(/[^a-z0-9]/g, '');
   };
 
+  const rawLicenseTier = String((extraStats && extraStats.licenseTier) || (typeof startupLicense !== 'undefined' && startupLicense && startupLicense.type) || 'FREE').trim().toUpperCase();
+  const isOrganizationalScope = ['TEAMS', 'SDK', 'SDK_INTERNAL', 'SDK_OEM', 'OEM', 'ENTERPRISE', 'ENT', 'ENTERPRISE_AIRGAP'].includes(rawLicenseTier);
+  const isProSolo = rawLicenseTier === 'PRO';
+  const auditScope = isOrganizationalScope ? {
+    tier: rawLicenseTier,
+    isOrganizational: true,
+    badge: 'ORGANIZATIONAL MULTI-SEAT COMPLIANCE SCOPE',
+    coverage: 'Covers department, clinic, or firm personnel under unified ZTDS policy governance.',
+    upgradeRecommended: false,
+    upgradeUrl: null
+  } : isProSolo ? {
+    tier: 'PRO',
+    isOrganizational: false,
+    badge: 'SINGLE-OPERATOR PERSONAL SCOPE',
+    coverage: 'Valid for individual workstation only. Multi-employee clinics, CPA firms, and departments require TEAMS ($99/mo flat, unlimited seats) for organizational audit coverage.',
+    upgradeRecommended: true,
+    upgradeUrl: 'https://privacyscrubber.com/pricing/?tier=teams&utm_source=audit_receipt&utm_medium=scope_upsell'
+  } : {
+    tier: rawLicenseTier || 'SINGLE_OPERATOR',
+    isOrganizational: false,
+    badge: 'FREE SAMPLE AUDIT SCOPE',
+    coverage: 'Remove watermarks and generate clean PDF/SHA-256 compliance receipts with PRO ($15/mo or $110 Lifetime), or upgrade to TEAMS ($99/mo flat) for multi-seat governance.',
+    upgradeRecommended: true,
+    upgradeUrl: 'https://privacyscrubber.com/pricing/?tier=PRO&utm_source=audit_receipt#pro'
+  };
+
   return {
     totalCount,
     totalDetected: totalCount,
@@ -1022,6 +1048,7 @@ function buildCisoAuditTelemetry(currentTokenMap = {}) {
     riskLevel,
     frameworksList,
     triggeredFrameworks: frameworksList.map(name => ({ name, id: frameworkSlug(name) })),
+    auditScope,
     statutoryCitations,
     ipHoldings,
     agenticProtocol,

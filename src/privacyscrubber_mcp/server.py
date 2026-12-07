@@ -16,7 +16,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-VERSION = "2.5.7"
+VERSION = "2.5.8"
 LICENSE_FILE_MAX_BYTES = 16384
 
 PRO_ELIGIBLE_TIERS = {
@@ -61,6 +61,7 @@ REVOKED_KEY_DIGESTS = {
     "adc54c86555a7aebee398fcd751e04ab431be6ba046d1f53e64c13fadfb21c61",
     "f51bddc3b3a4686c3d3bf6b51b35078743370a4063bf92818c46a0cb6d5e9f9e",
     "07df95ed298f165adf1cff12ab6b1858de61cd0862e92b2180674389b20cc707",
+    "ee932ece77a211c832223703a9b3ed87a55d5345b89151bdac5fd111286dc5eb",
 }
 
 LICENSE_ENV_NAMES = (
@@ -503,8 +504,10 @@ def validate_license_offline(raw_key=None) -> dict:
                             if isinstance(raw_allowed, list) and raw_allowed and not any(str(p).strip() in ("*", "all") for p in raw_allowed):
                                 allowed_profiles = list(dict.fromkeys(_canonical_profile_slug(p) for p in raw_allowed if str(p).strip()))
                         return {"valid": True, "is_pro": is_pro, "is_eval": is_eval, "tier": "EVAL" if is_eval else tier, "allowed_profiles": allowed_profiles, "reason": None}
-                if is_ztds_v2:
-                    return _fail((r.get("reason") if isinstance(r, dict) else None) or "ZTDS-LIC-v2 verification failed")
+                return _fail(
+                    (r.get("reason") if isinstance(r, dict) else None)
+                    or ("ZTDS-LIC-v2 verification failed" if is_ztds_v2 else "Invalid or revoked license key")
+                )
         except Exception:
             if is_ztds_v2:
                 return _fail("ZTDS-LIC-v2 requires Node 24+ runtime with ps-license-manager.cjs")

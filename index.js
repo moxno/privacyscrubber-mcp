@@ -1657,7 +1657,8 @@ function buildCisoAuditTelemetry(currentTokenMap = {}, extraStats = {}) {
     ];
 
     const rawLicenseTier = String(extraStats?.licenseTier || '').trim().toUpperCase();
-    const isOrganizationalScope = ['TEAMS', 'SDK', 'OEM', 'ENTERPRISE', 'ENTERPRISE_AIRGAP'].includes(rawLicenseTier);
+    const isOrganizationalScope = ['TEAMS', 'SDK', 'SDK_INTERNAL', 'SDK_OEM', 'OEM', 'ENTERPRISE', 'ENT', 'ENTERPRISE_AIRGAP'].includes(rawLicenseTier);
+    const isProSolo = rawLicenseTier === 'PRO';
     const auditScope = isOrganizationalScope ? {
         tier: rawLicenseTier,
         isOrganizational: true,
@@ -1665,13 +1666,20 @@ function buildCisoAuditTelemetry(currentTokenMap = {}, extraStats = {}) {
         coverage: 'Covers department, clinic, or firm personnel under unified ZTDS policy governance.',
         upgradeRecommended: false,
         upgradeUrl: null
-    } : {
-        tier: rawLicenseTier || 'SINGLE_OPERATOR',
+    } : isProSolo ? {
+        tier: 'PRO',
         isOrganizational: false,
         badge: 'SINGLE-OPERATOR PERSONAL SCOPE',
         coverage: 'Valid for individual workstation only. Multi-employee clinics, CPA firms, and departments require TEAMS ($99/mo flat, unlimited seats) for organizational audit coverage.',
         upgradeRecommended: true,
         upgradeUrl: 'https://privacyscrubber.com/pricing/?tier=teams&utm_source=audit_receipt&utm_medium=scope_upsell'
+    } : {
+        tier: rawLicenseTier || 'SINGLE_OPERATOR',
+        isOrganizational: false,
+        badge: 'FREE SAMPLE AUDIT SCOPE',
+        coverage: 'Remove watermarks and generate clean PDF/SHA-256 compliance receipts with PRO ($15/mo or $110 Lifetime), or upgrade to TEAMS ($99/mo flat) for multi-seat governance.',
+        upgradeRecommended: true,
+        upgradeUrl: 'https://privacyscrubber.com/pricing/?tier=PRO&utm_source=audit_receipt#pro'
     };
 
     return {
@@ -4510,19 +4518,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "reveal_text") {
-      const { text, stream = false, flush = false, session_id = "default" } = args || {};
+      const { text, stream = false, flush = false, session_id } = args || {};
+      const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
 
       if (stream) {
         if (text === undefined || text === null) {
           if (flush) {
-            const detok = getStreamDetokenizer(session_id);
+            const detok = getStreamDetokenizer(normalizedSessionId);
             let flushedText = detok.flush();
             flushedText = flushedText.replace(/\b(mysql|postgresql|postgres|redis|mongodb|https?|ftp|ssh|git|aws):\/\/\1:\/\//gi, '$1://');
             return {
               structuredContent: {
                 restoredText: flushedText,
                 flushed: true,
-                sessionId: session_id
+                sessionId: normalizedSessionId
               },
               content: [{ type: "text", text: flushedText }]
             };
@@ -4538,7 +4547,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             content: [{ type: "text", text: `Error: Parameter 'text' must be a string, got '${typeof text}'.` }]
           };
         }
-        const detok = getStreamDetokenizer(session_id);
+        const detok = getStreamDetokenizer(normalizedSessionId);
         let emitted = detok.feed(text);
         if (flush) {
           emitted += detok.flush();
@@ -4548,7 +4557,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           structuredContent: {
             restoredText: emitted,
             flushed: Boolean(flush),
-            sessionId: session_id
+            sessionId: normalizedSessionId
           },
           content: [{ type: "text", text: emitted }]
         };
@@ -4567,13 +4576,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
-      const currentSession = getSessionMap(session_id);
+      const currentSession = getSessionMap(normalizedSessionId);
       // Warn early if session has no tokens — reveal would be a no-op
       if (Object.keys(currentSession).length === 0) {
         return {
           content: [{
             type: "text",
-            text: `Session map${session_id !== 'default' ? ` ('${session_id}')` : ''} is empty — no tokens to restore. Call 'sanitize_text' or 'sanitize_file' first to build the token map, then pass the AI's response here.`
+            text: `Session map${normalizedSessionId !== 'default' ? ` ('${normalizedSessionId}')` : ''} is empty — no tokens to restore. Call 'sanitize_text' or 'sanitize_file' first to build the token map, then pass the AI's response here.`
           }]
         };
       }
@@ -4587,7 +4596,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         structuredContent: {
           restoredText,
           restoredCount: restored.restoredCount || 0,
-          sessionId: session_id
+          sessionId: normalizedSessionId
         },
         content: [
           {
@@ -4599,17 +4608,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "stream_reveal_text") {
-      const { chunk, flush = false, reset = false, session_id = "default" } = args || {};
+      const { chunk, flush = false, reset = false, session_id } = args || {};
+      const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
       if (chunk === undefined || chunk === null) {
         if (flush) {
-          const detok = getStreamDetokenizer(session_id);
+          const detok = getStreamDetokenizer(normalizedSessionId);
           let flushedText = detok.flush();
           flushedText = flushedText.replace(/\b(mysql|postgresql|postgres|redis|mongodb|https?|ftp|ssh|git|aws):\/\/\1:\/\//gi, '$1://');
           return {
             structuredContent: {
               restoredText: flushedText,
               flushed: true,
-              sessionId: session_id
+              sessionId: normalizedSessionId
             },
             content: [{ type: "text", text: flushedText }]
           };
@@ -4626,7 +4636,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
-      const detok = getStreamDetokenizer(session_id);
+      const detok = getStreamDetokenizer(normalizedSessionId);
       if (reset) {
         detok.reset();
       }
@@ -4641,7 +4651,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         structuredContent: {
           restoredText: emitted,
           flushed: Boolean(flush),
-          sessionId: session_id
+          sessionId: normalizedSessionId
         },
         content: [{ type: "text", text: emitted }]
       };
@@ -4764,23 +4774,26 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const telemetry = buildCisoAuditTelemetry(presentTokens);
       const receiptMd = formatAuditReceipt(telemetry, compact, truncation || wasTruncated, charLimit, verbose_receipt);
 
+      const structuredFile = {
+        scrubbedText,
+        tokensRedacted: telemetry.totalCount,
+        riskLevel: telemetry.riskLevel,
+        entities: telemetry.entities,
+        frameworks: telemetry.frameworksList,
+        profile: finalProfile,
+        sessionId: normalizedSessionId,
+        wasTruncated: Boolean(wasTruncated)
+      };
+
       if (isStructuredDoc) {
         return {
+          structuredContent: structuredFile,
           content: [{ type: "text", text: `${scrubbedText}\n\n${receiptMd}` }]
         };
       }
 
       return {
-        structuredContent: {
-          scrubbedText,
-          tokensRedacted: telemetry.totalCount,
-          riskLevel: telemetry.riskLevel,
-          entities: telemetry.entities,
-          frameworks: telemetry.frameworksList,
-          profile: finalProfile,
-          sessionId: normalizedSessionId,
-          wasTruncated: Boolean(wasTruncated)
-        },
+        structuredContent: structuredFile,
         content: [
           { type: "text", text: scrubbedText + receiptMd }
         ]
@@ -5371,8 +5384,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
       const rawContent = extracted.content;
       const lines = rawContent.split(/\r?\n/);
-      const capped = lines.slice(0, max_lines).join('\n');
-      const wasLineTruncated = lines.length > max_lines;
+      const safeMaxLines = (typeof max_lines === 'number' && Number.isFinite(max_lines))
+        ? Math.max(1, Math.min(100000, Math.floor(max_lines)))
+        : 500;
+      const capped = lines.slice(0, safeMaxLines).join('\n');
+      const wasLineTruncated = lines.length > safeMaxLines;
 
       const targetProfile = profCheck.profile;
       const isAdvanced = profCheck.normalizedProfile !== "general";
@@ -5390,11 +5406,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       if (readLimitStatus.blocked) {
         return buildDailyLimitBlockedResponse(readLimitStatus);
       }
-      const receiptMd = formatAuditReceipt(telemetry, false, readTruncation || (wasLineTruncated || wasCharTruncated), charLimit, verbose_receipt);
+      const receiptMd = formatAuditReceipt(telemetry, false, readTruncation || wasCharTruncated, charLimit, verbose_receipt);
 
       const responseText = `[Zero-Trust Agentic Guard: File Read: ${path.basename(resolvedPath)}]\n` +
         `Path: ${resolvedPath}\n` +
-        `Total Lines: ${lines.length}${wasLineTruncated ? ` (Displaying first ${max_lines} lines)` : ''}\n` +
+        `Total Lines: ${lines.length}${wasLineTruncated ? ` (Displaying first ${safeMaxLines} lines)` : ''}\n` +
         `Tokens Redacted: ${Object.keys(presentTokens).length}\n\n` +
         `--- SANITIZED CONTENT ---\n` +
         scrubbedText + '\n\n' +
@@ -5448,7 +5464,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const isAdvanced = profCheck.normalizedProfile !== "general";
       const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
 
-      const { processedText, wasTruncated, truncation } = truncateIfFree(diffOutput, license.isPro, charLimit, targetProfile);
+      const { processedText, wasTruncated, truncation } = truncateIfFree(diffOutput, license.isPro, charLimit, targetProfile, license.isEval);
       const { scrubbedText, newTokens } = performSanitization(processedText, targetProfile, targetIgnoreList, targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, targetSession);
 
@@ -6149,17 +6165,22 @@ Before reading sensitive files, running terminal commands that may print credent
         department: safeDepartment
       };
 
+      let effectiveFormat = 'jsonl';
       if (format === "cef") {
+        effectiveFormat = "cef";
         outputText = formatCefEvent(eventData);
       } else if (format === "syslog") {
+        effectiveFormat = "syslog";
         outputText = formatSyslogEvent(eventData);
       } else if (format === "json" || format === "markdown") {
+        effectiveFormat = format;
         outputText = formatPsr2Report({ format, receipt, telemetry, company_name: safeCompanyName, department: safeDepartment, utmSource: 'mcp_audit_export', utmMedium: format });
         if (exportWasTruncated && format === "markdown") {
           outputText += `\n\n${formatMcpUpsell({ tier: 'teams', medium: 'export_audit_truncation' })}`;
         }
       } else {
         // Default: jsonl
+        effectiveFormat = "jsonl";
         outputText = formatJsonlEvent(eventData);
       }
 
@@ -6194,7 +6215,7 @@ Before reading sensitive files, running terminal commands that may print credent
 
       return {
         structuredContent: {
-          format,
+          format: effectiveFormat,
           riskLevel: telemetry.riskLevel,
           tokensMasked: telemetry.totalCount,
           entities: telemetry.entities,
@@ -6374,10 +6395,6 @@ Before reading sensitive files, running terminal commands that may print credent
           content: [{ type: "text", text: profCheck.error }]
         };
       }
-      const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
-      if (limitStatus.blocked) {
-        return buildDailyLimitBlockedResponse(limitStatus);
-      }
       const customRules = loadCustomRules();
       const normalizedProfile = profCheck.normalizedProfile;
       const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
@@ -6388,6 +6405,10 @@ Before reading sensitive files, running terminal commands that may print credent
       const result = PrivacyScrubberCore.scrubText(auditInput, activeRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '');
       const telemetry = buildCisoAuditTelemetry(result.tokenMap || {}, { licenseTier: license.type || "FREE" });
       const totalEntitiesFound = telemetry.totalCount || Object.keys(result.tokenMap || {}).length;
+      const limitStatus = chargePassThroughIfDetected(license, totalEntitiesFound);
+      if (limitStatus.blocked) {
+        return buildDailyLimitBlockedResponse(limitStatus);
+      }
       const riskLevel = totalEntitiesFound === 0 ? "CLEAN" : totalEntitiesFound < 5 ? "MODERATE" : "CRITICAL";
       const breakdown = telemetry.entities || {};
       const contentHash = `sha256:${crypto.createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
