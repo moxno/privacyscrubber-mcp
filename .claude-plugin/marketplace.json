@@ -12,7 +12,7 @@
     {
       "name": "privacyscrubber",
       "source": "./",
-      "version": "2.5.7",
+      "version": "2.5.8",
       "description": "Zero-Trust Data Sanitization (ZTDS) local firewall for PII, PHI, and .env/API secrets in local memory with PreToolUse hooks and 30 industry compliance profiles.",
       "category": "security"
     }

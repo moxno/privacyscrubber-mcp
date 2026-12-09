@@ -1293,10 +1293,10 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'OpenAI Project API Key', regex: /\b(?:sk|pk)-(?:proj-|svcacct-|admin-|none-)?[a-zA-Z0-9_-]{16,}\b/gi, label: 'OPENAI_KEY' },
     { name: 'Slack / Discord Incoming Webhook URL', regex: /\bhttps:\/\/(?:hooks\.slack\.com\/services\/T[A-Z0-9_]+\/B[A-Z0-9_]+\/[A-Za-z0-9_-]+|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{60,70})\b/gi, label: 'SECRET' },
     { name: 'Azure Connection String / SAS Token', regex: /(?:DefaultEndpointsProtocol=https?;AccountName=[^;\s"']+;AccountKey=[A-Za-z0-9+/=]{20,}(?:;EndpointSuffix=[^;\s"']+)?|Endpoint=sb:\/\/[^;\s"']+;SharedAccessKeyName=[^;\s"']+;SharedAccessKey=[A-Za-z0-9+/=]{16,}|\bSharedAccessSignature=sr=[^\s"']+&sig=[A-Za-z0-9%/+=]{16,}|\bAccountKey=[A-Za-z0-9+/=]{40,88}==)/gi, label: 'SECRET' },
-    { name: 'Database Connection URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql):\/\/[^\s"']+/gi, label: 'DB_URI' },
-    { name: 'Embedded Credentials URI', regex: /\b(?:h(?:tt|xx)ps?|s?f(?:t|x)p|wss?):\/\/[a-zA-Z0-9_.%+-]+:[^\s/:"']+@[a-zA-Z0-9_.-]+(?:(?:\[\.\]|\(\.\))[a-zA-Z0-9_.-]+)*(?::\d+)?(?:\/[^\s"']*)?/gi, label: 'SECRET' },
-    { name: 'URL Query Parameter Secret', regex: /(?<=[?&](?:api_key|apikey|access_token|client_secret|auth_token|token|secret|password|private_key)=)[^\s"'\x26#)>]{8,}/gi, label: 'SECRET' },
-    { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"']+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"']{6,}["']?)/gi, label: 'SECRET' },
+    { name: 'Database Connection URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql):\/\/[^\s"'<>]+?(?=[),;\]]*(?:[\s"'<>]|$))/gi, label: 'DB_URI' },
+    { name: 'Embedded Credentials URI', regex: /\b(?:h(?:tt|xx)ps?|s?f(?:t|x)p|wss?):\/\/[a-zA-Z0-9_.%+-]+:[^\s/:"']+@[a-zA-Z0-9_.-]+(?:(?:\[\.\]|\(\.\))[a-zA-Z0-9_.-]+)*(?::\d+)?(?:\/[^\s"'<>]*?)?(?=[),;\]]*(?:[\s"'<>]|$))/gi, label: 'SECRET' },
+    { name: 'URL Query Parameter Secret', regex: /(?<=[?&](?:api_key|apikey|access_token|client_secret|auth_token|token|secret|password|private_key|refresh_token|code_verifier|id_token|client_assertion)=)[^\s"'\x26#)>]{8,}?(?=[.,;\]]*(?:[\s"'\x26#)>]|$))/gi, label: 'SECRET' },
+    { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"',;)]+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"',;)]{6,}["']?)/gi, label: 'SECRET' },
     { name: 'HTTP API Key Header', regex: /\b(?:X-API-Key|X-Amz-Security-Token|X-Functions-Key|X-Shopify-Access-Token|X-Auth-Token|Api-Key)\s*:\s*["']?[A-Za-z0-9_.\-~+/=]{12,}["']?/gi, label: 'SECRET' },
     { name: 'Docker Registry Auth / K8s Secret Base64', regex: /(?<=["']?(?:auth|identitytoken|registrytoken|\.dockerconfigjson)["']?\s*:\s*["'])[A-Za-z0-9+/=]{16,}(?=["'])/gi, label: 'SECRET' },
     { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)[^\S\r\n]+)[a-zA-Z0-9_\-\.~+/=]{16,}(?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization[^\S\r\n]*:[^\S\r\n]*Basic[^\S\r\n]+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
@@ -2433,7 +2433,7 @@ const ALL_TOOLS = [
           properties: {
             directory_path: {
               type: "string",
-              description: "Absolute path to the directory to audit."
+              description: "Absolute or workspace-relative path to the directory to audit."
             },
             profile: {
               type: "string",
@@ -2471,7 +2471,7 @@ const ALL_TOOLS = [
           properties: {
             file_path: {
               type: "string",
-              description: "Absolute path to the file to redact."
+              description: "Absolute or workspace-relative path to the file to redact."
             },
             profile: {
               type: "string",
@@ -2730,7 +2730,7 @@ const ALL_TOOLS = [
           properties: {
             file_path: {
               type: "string",
-              description: "Absolute path to the destination file to create or update."
+              description: "Absolute or workspace-relative path to the destination file to create or update."
             },
             content: {
               type: "string",
@@ -3197,7 +3197,7 @@ const MASK_PATH_CODE_EXTS = new Set(['.js', '.ts', '.jsx', '.tsx', '.py', '.go',
       description: "Mask private data in a local file or a whole folder. For a file (text, code, .eml, .rtf, .docx, .pdf, .xlsx) it returns the masked content. For a folder it walks text files (skips binaries, node_modules, .git; max depth 6, up to 50 files by default) and returns masked content per file plus a summary table. Placeholders restore with restore_text.",
       annotations: {
         title: 'Mask File or Folder',
-        readOnlyHint: true,
+        readOnlyHint: false,
         destructiveHint: false,
         idempotentHint: true,
         openWorldHint: false
@@ -4217,9 +4217,11 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
         skipped.push({ file: f.rel, reason: 'binary' });
         continue;
       }
-      const content = buf.toString('utf8');
+      const content = decodeEmlOrRtfContent(buf.toString('utf8'), f.ext);
+      const baseNameLower = path.basename(f.abs).toLowerCase();
+      const isEnvOrCodeExt = MASK_PATH_CODE_EXTS.has(f.ext) || baseNameLower === '.env' || baseNameLower.startsWith('.env.');
       let fileProfile = profCheck.profile;
-      if (shouldDetectSecrets(args) && !baseIsAdvanced && canElevateDev && (MASK_PATH_CODE_EXTS.has(f.ext) || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
+      if (shouldDetectSecrets(args) && !baseIsAdvanced && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
         fileProfile = "Dev";
       }
       const fileIsAdvanced = canonicalProfileSlug(fileProfile) !== "general";
@@ -4752,7 +4754,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       let finalProfile = targetProfile;
 
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-      if (!isStructuredDoc && shouldDetectSecrets(args) && !isAdvanced && canElevateDev && (MASK_PATH_CODE_EXTS.has(ext) || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
+      const baseNameLower = path.basename(resolvedPath).toLowerCase();
+      const isEnvOrCodeExt = MASK_PATH_CODE_EXTS.has(ext) || baseNameLower === '.env' || baseNameLower.startsWith('.env.');
+      if (!isStructuredDoc && shouldDetectSecrets(args) && !isAdvanced && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
         finalProfile = "Dev";
         mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps file '${path.basename(resolvedPath)}'. Activated 'Dev' profile rules.${colors.reset}\n`);
       }
@@ -4860,9 +4864,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
         const localSessionMap = {};
         const result = PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
+        const foundTokens = (result && result.tokenMap) ? result.tokenMap : localSessionMap;
 
         const counts = {};
-        Object.keys(localSessionMap).forEach(token => {
+        Object.keys(foundTokens).forEach(token => {
           const match = String(token).trim().match(/^(?:\[|<|\{\{|__)([A-Za-z0-9_]+)_\d+(?:\]|>|\}\}|__)$/);
           if (match) {
             const tKey = match[1].toUpperCase();
@@ -4870,12 +4875,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           }
         });
         const summary = Object.entries(counts).map(([type, count]) => `${count} ${type}`).join(', ') || 'None';
+        const tokenCount = Object.keys(foundTokens).length;
 
         if (dry_run) {
           return {
             content: [{
               type: "text",
-              text: `DRY RUN: Would redact ${Object.keys(localSessionMap).length} tokens (${summary}).\nRun again with dry_run: false to apply changes.`
+              text: `DRY RUN: Would redact ${tokenCount} tokens (${summary}).\nRun again with dry_run: false to apply changes.`
             }]
           };
         }
@@ -4889,7 +4895,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return {
           content: [{
             type: "text",
-            text: `File successfully redacted.\nReplaced ${Object.keys(localSessionMap).length} tokens (${summary}).\n${!no_backup ? `Backup saved to ${resolvedRedactPath}.bak` : "No backup created (no_backup=true)."}`
+            text: `File successfully redacted.\nReplaced ${tokenCount} tokens (${summary}).\n${!no_backup ? `Backup saved to ${resolvedRedactPath}.bak` : "No backup created (no_backup=true)."}`
           }]
         };
       } catch (err) {
@@ -5100,8 +5106,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             if (!ignoreDirs.includes(entry.name)) await walkDir(safeChild.resolvedPath);
           } else if (entry.isFile()) {
             if (extensions && extensions.length > 0) {
-              const ext = path.extname(entry.name);
-              if (!extensions.includes(ext)) continue;
+              const lowerName = entry.name.toLowerCase();
+              const ext = path.extname(lowerName);
+              const normExts = extensions.map(e => String(e).toLowerCase());
+              const matched = (ext && normExts.includes(ext)) || normExts.some(e => lowerName === e || lowerName.startsWith(e + '.'));
+              if (!matched) continue;
             }
             filesToScan.push(safeChild.resolvedPath);
           }
@@ -5140,16 +5149,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           }
 
           const localSessionMap = {};
-          PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
-          Object.assign(totalTokensForDirectory, localSessionMap);
+          const scrubRes = PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
+          const foundTokens = (scrubRes && scrubRes.tokenMap) ? scrubRes.tokenMap : localSessionMap;
+          Object.assign(totalTokensForDirectory, foundTokens);
 
-          if (Object.keys(localSessionMap).length > 0) {
+          if (Object.keys(foundTokens).length > 0) {
             filesWithIssues++;
             const counts = {};
-            Object.keys(localSessionMap).forEach(token => {
-              const match = token.match(/^\[([A-Za-z0-9_]+)_\d+\]$/);
+            Object.keys(foundTokens).forEach(token => {
+              const match = String(token).trim().match(/^(?:\[|<|\{\{|__)([A-Za-z0-9_]+)_\d+(?:\]|>|\}\}|__)$/);
               if (match) {
-                counts[match[1]] = (counts[match[1]] || 0) + 1;
+                const tKey = match[1].toUpperCase();
+                counts[tKey] = (counts[tKey] || 0) + 1;
               }
             });
             const summary = Object.entries(counts).map(([type, count]) => `${count} ${type}`).join(', ');
@@ -6505,7 +6516,7 @@ Before reading sensitive files, running terminal commands that may print credent
 
     return {
       isError: true,
-      content: [{ type: "text", text: `Unknown tool: ${name}` }]
+      content: [{ type: "text", text: `Unknown tool '${name}' in active toolset '${activeToolset}'. Check tools/list or restart with --toolset=full if you need extended guard, RAG, or audit tools.` }]
     };
   } catch (error) {
     return {
@@ -6561,12 +6572,14 @@ function neutralizePreExistingTokens(text) {
   return safe;
 }
 
+const TRUSTED_BUILTIN_RULE_SYM = Symbol.for('ps.trustedBuiltInRule');
 const PRECOMPILED_MCP_SECRETS_RULES = DEVOPS_SECRETS_DETECTOR.map((rule) => ({
   name: rule.name,
   pattern: rule.regex.source,
   regex: rule.regex,
   label: 'SECRET',
-  type: 'SECRET'
+  type: 'SECRET',
+  [TRUSTED_BUILTIN_RULE_SYM]: true
 }));
 
 export function shouldDetectSecrets(opts) {

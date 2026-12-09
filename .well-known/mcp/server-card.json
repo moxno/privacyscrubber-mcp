@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "privacyscrubber/pii-masking-mcp",
-    "version": "2.5.7",
+    "version": "2.5.8",
     "websiteUrl": "https://privacyscrubber.com/pii-mcp/",
     "standardSpecificationUrl": "https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/",
     "standardDraft": "draft-sibiryakov-ztds-protocol-02",
@@ -92,6 +92,10 @@
               "type": "string"
             },
             "description": "Optional list of plaintext values to skip during detection (items you chose to keep visible from previous scrubs). These values will also be persisted in the session ignore list for all future calls."
+          },
+          "detect_secrets": {
+            "type": "boolean",
+            "description": "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
           },
           "session_id": {
             "type": "string",
@@ -874,6 +878,10 @@
             },
             "description": "Optional list of words or values to keep visible (not hidden) for this and future calls in the session."
           },
+          "detect_secrets": {
+            "type": "boolean",
+            "description": "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
+          },
           "session_id": {
             "type": "string",
             "description": "Optional session ID to isolate separate agents or tasks. Defaults to 'default'."
@@ -937,6 +945,10 @@
           "compact": {
             "type": "boolean",
             "description": "Optional. Compact 1-line receipt (file mode)."
+          },
+          "detect_secrets": {
+            "type": "boolean",
+            "description": "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
           },
           "session_id": {
             "type": "string",

@@ -89,7 +89,7 @@ if (args.includes("-h") || args.includes("--help") || (!hasCommand && !isDiffMod
   console.log("\nOptions:");
   console.log("  --wrap            Transparent local firewall proxy for any 3rd-party MCP server");
   console.log("  --profile <name>  Choose privacy profile (General, Dev, Medical, Legal, HR, etc.)");
-  console.log("  --key <licKey>    PrivacyScrubber PRO or TEAMS license key");
+  console.log("  --key <licKey>    PrivacyScrubber license key (PRO, TEAMS, SDK, or EVAL)");
   console.log("  --json            Return structured JSON (scrubbedText, tokenMap, count, telemetry)");
   console.log("  --restore         Restore real values using --token-map <file|json>");
   console.log("  --token-map <src> Path or inline JSON string mapping placeholder tags to real values");
@@ -134,10 +134,10 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'OpenAI Project API Key', regex: /\b(?:sk|pk)-(?:proj-|svcacct-|admin-|none-)?[a-zA-Z0-9_-]{16,}\b/gi, label: 'OPENAI_KEY' },
     { name: 'Slack / Discord Incoming Webhook URL', regex: /\bhttps:\/\/(?:hooks\.slack\.com\/services\/T[A-Z0-9_]+\/B[A-Z0-9_]+\/[A-Za-z0-9_-]+|(?:ptb\.|canary\.)?discord(?:app)?\.com\/api\/webhooks\/\d{17,20}\/[A-Za-z0-9_-]{60,70})\b/gi, label: 'SECRET' },
     { name: 'Azure Connection String / SAS Token', regex: /(?:DefaultEndpointsProtocol=https?;AccountName=[^;\s"']+;AccountKey=[A-Za-z0-9+/=]{20,}(?:;EndpointSuffix=[^;\s"']+)?|Endpoint=sb:\/\/[^;\s"']+;SharedAccessKeyName=[^;\s"']+;SharedAccessKey=[A-Za-z0-9+/=]{16,}|\bSharedAccessSignature=sr=[^\s"']+&sig=[A-Za-z0-9%/+=]{16,}|\bAccountKey=[A-Za-z0-9+/=]{40,88}==)/gi, label: 'SECRET' },
-    { name: 'Database Connection URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql):\/\/[^\s"']+/gi, label: 'DB_URI' },
-    { name: 'Embedded Credentials URI', regex: /\b(?:h(?:tt|xx)ps?|s?f(?:t|x)p|wss?):\/\/[a-zA-Z0-9_.%+-]+:[^\s/:"']+@[a-zA-Z0-9_.-]+(?:(?:\[\.\]|\(\.\))[a-zA-Z0-9_.-]+)*(?::\d+)?(?:\/[^\s"']*)?/gi, label: 'SECRET' },
-    { name: 'URL Query Parameter Secret', regex: /(?<=[?&](?:api_key|apikey|access_token|client_secret|auth_token|token|secret|password|private_key)=)[^\s"'\x26#)>]{8,}/gi, label: 'SECRET' },
-    { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"']+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"']{6,}["']?)/gi, label: 'SECRET' },
+    { name: 'Database Connection URI', regex: /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp|mssql):\/\/[^\s"'<>]+?(?=[),;\]]*(?:[\s"'<>]|$))/gi, label: 'DB_URI' },
+    { name: 'Embedded Credentials URI', regex: /\b(?:h(?:tt|xx)ps?|s?f(?:t|x)p|wss?):\/\/[a-zA-Z0-9_.%+-]+:[^\s/:"']+@[a-zA-Z0-9_.-]+(?:(?:\[\.\]|\(\.\))[a-zA-Z0-9_.-]+)*(?::\d+)?(?:\/[^\s"'<>]*?)?(?=[),;\]]*(?:[\s"'<>]|$))/gi, label: 'SECRET' },
+    { name: 'URL Query Parameter Secret', regex: /(?<=[?&](?:api_key|apikey|access_token|client_secret|auth_token|token|secret|password|private_key|refresh_token|code_verifier|id_token|client_assertion)=)[^\s"'\x26#)>]{8,}?(?=[.,;\]]*(?:[\s"'\x26#)>]|$))/gi, label: 'SECRET' },
+    { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"',;)]+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"',;)]{6,}["']?)/gi, label: 'SECRET' },
     { name: 'HTTP API Key Header', regex: /\b(?:X-API-Key|X-Amz-Security-Token|X-Functions-Key|X-Shopify-Access-Token|X-Auth-Token|Api-Key)\s*:\s*["']?[A-Za-z0-9_.\-~+/=]{12,}["']?/gi, label: 'SECRET' },
     { name: 'Docker Registry Auth / K8s Secret Base64', regex: /(?<=["']?(?:auth|identitytoken|registrytoken|\.dockerconfigjson)["']?\s*:\s*["'])[A-Za-z0-9+/=]{16,}(?=["'])/gi, label: 'SECRET' },
     { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)[^\S\r\n]+)[a-zA-Z0-9_\-\.~+/=]{16,}(?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization[^\S\r\n]*:[^\S\r\n]*Basic[^\S\r\n]+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
@@ -846,12 +846,14 @@ function performSanitization(text, { perCallQuota = false } = {}) {
   }
 
   const activeRules = [...customRules];
+  const TRUSTED_BUILTIN_RULE_SYM = Symbol.for('ps.trustedBuiltInRule');
   DEVOPS_SECRETS_DETECTOR.forEach(rule => {
     activeRules.push({
       name: rule.name,
       pattern: rule.regex.source,
       regex: new RegExp(rule.regex.source, rule.regex.flags),
-      label: rule.label || 'SECRET'
+      label: rule.label || 'SECRET',
+      [TRUSTED_BUILTIN_RULE_SYM]: true
     });
   });
 

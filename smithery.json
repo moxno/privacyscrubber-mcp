@@ -3,7 +3,7 @@
   "name": "@privacyscrubber/mcp-server",
   "displayName": "PrivacyScrubber PII Masking MCP",
   "description": "Local PII & secrets firewall MCP Server for Claude, Cursor, and Windsurf. Hides sensitive data on your device with 0 bytes sent externally and restores real values locally.",
-  "version": "2.5.7",
+  "version": "2.5.8",
   "build": {
     "dockerfile": "Dockerfile",
     "dockerBuildPath": "."

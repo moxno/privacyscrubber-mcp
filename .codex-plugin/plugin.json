@@ -1,7 +1,7 @@
 {
   "schema_version": "v1",
   "name": "privacyscrubber",
-  "version": "2.5.7",
+  "version": "2.5.8",
   "description": "Zero-Trust Data Sanitization (ZTDS) local firewall for OpenAI Codex CLI. Masks PII, PHI, and .env/API secrets in local memory before model egress and restores locally.",
   "homepage": "https://privacyscrubber.com/pii-mcp/",
   "repository": "https://github.com/moxno/privacyscrubber-mcp",

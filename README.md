@@ -93,7 +93,7 @@ Older tool names keep working in every toolset, so existing setups do not break:
 ### `check_status` (agent and full toolsets)
 
 ```text
-PrivacyScrubber MCP Server v2.5.7
+PrivacyScrubber MCP Server v2.5.8
 Toolset: agent
 Tier: FREE
 Today: 5/100 (resets 00:00 UTC; clean guard_*/audit_context calls are not counted)

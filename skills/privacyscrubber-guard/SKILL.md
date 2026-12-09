@@ -8,7 +8,7 @@ description: >-
   routing environments to the right PrivacyScrubber plane, or generating
   GDPR/HIPAA/SOC 2 SHA-256 audit receipts.
 license: SEE LICENSE IN LICENSE
-version: "2.5.7"
+version: "2.5.8"
 ---
 
 # PrivacyScrubber Guard - Multi-Agent ZTDS Skill
