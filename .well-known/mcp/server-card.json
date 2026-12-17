@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "privacyscrubber/pii-masking-mcp",
-    "version": "2.5.8",
+    "version": "2.5.9",
     "websiteUrl": "https://privacyscrubber.com/pii-mcp/",
     "standardSpecificationUrl": "https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/",
     "standardDraft": "draft-sibiryakov-ztds-protocol-02",
@@ -184,6 +184,10 @@
           "compact": {
             "type": "boolean",
             "description": "Optional. Compact 1-line audit summary."
+          },
+          "detect_secrets": {
+            "type": "boolean",
+            "description": "Optional. Auto-scan for API keys, JWTs, credentials, and high-entropy secrets (default: true). Set false to skip secret detection."
           },
           "verbose_receipt": {
             "type": "boolean",

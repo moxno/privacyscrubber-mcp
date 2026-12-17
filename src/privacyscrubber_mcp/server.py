@@ -5,7 +5,6 @@ Delegates all MCP stdio & CLI operations to the Node.js 20+ ZTDS engine (0 netwo
 
 import base64
 import hashlib
-import hmac
 import json
 import os
 import re
@@ -16,7 +15,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-VERSION = "2.5.8"
+VERSION = "2.5.9"
 LICENSE_FILE_MAX_BYTES = 16384
 
 PRO_ELIGIBLE_TIERS = {
@@ -62,6 +61,59 @@ REVOKED_KEY_DIGESTS = {
     "f51bddc3b3a4686c3d3bf6b51b35078743370a4063bf92818c46a0cb6d5e9f9e",
     "07df95ed298f165adf1cff12ab6b1858de61cd0862e92b2180674389b20cc707",
     "ee932ece77a211c832223703a9b3ed87a55d5345b89151bdac5fd111286dc5eb",
+}
+
+LEGACY_V2_AUTHORIZED_DIGESTS = {
+    "08b2f00b986f8a6f", "0e468718fe2ec4f1", "0ef706d78bddc40d", "2ffb020a917dbf75",
+    "324da3c400d4d055", "3266c0575236228d", "3bf367a71edc529c", "3d3a30316cbbf889",
+    "41cdab2137f731d4", "76cb5fac65c3873e", "82021af57badaf81", "8e84c42e3ac06a2e",
+    "b12aa0b0a415f2f0", "b13926cd9a1daaf8", "b50755ab00515f60", "d081fa3722dfc8e7",
+    "dfa6657df6e97c07", "ee2898ec1c822ab0", "f469d1d27ab39850",
+}
+
+LEGACY_V1_AUTHORIZED_DIGESTS = {
+    "033118eca25e1f0c", "c3251508aef9d4ce", "f078bd0a2e1a6ce7", "40e104ad8620ec34",
+    "81b0b4e0fdc8ad57", "9b390c563f5d6c1c", "17829c87d7d2e575", "fe79bb0625cb75ed",
+    "58c0c27fe81b2251", "f039a411120fe019", "c07b1ea2c5246e44", "6cbccb5e2591a2f7",
+    "149c3dbb47345ea8", "8474e2986de5244f", "7dba47e2cf58a004", "32398d7ebba8db89",
+    "3e65b19748916adf", "c5a8de7ac2ae39f2", "0d0a6ca3021d8317", "87dc0bcfd7c50fa0",
+    "2f1ec5835a7f2a51", "c19b0962f867be07", "5d1c28e9c5758f0a", "d95003a03d876c36",
+    "a4060cb422996a6b", "17ec17bac5fc6ddb", "342e47b25b118f04", "a05dfd96f8884bef",
+    "543b792e8465a08a", "6b9ffdf2ebae06bc", "299145ec9e3f3835", "7ff08a029a19d2de",
+    "e82831a5ed724446", "1331c258c9292003", "d906370417362548", "d384983621377b3d",
+    "18676f4e63287b72", "d6ecf9ee1b74bdf1", "dfbba32b1f7eb031", "0efd34f217d5d106",
+    "1291d62c2d3f654f", "dc82fa4ece79a0c4", "fd69afce91ae2f2d", "06199e3e14b0b7e1",
+    "fe9614b29990fd12", "733c5ebc9e388c91", "62224c92ea1ba800", "3b17fbad9a9ca3e8",
+    "5f4c7ca6e190d211", "2fc910c30b5f5d3c", "70219c3d2fa08ff9", "62aaaf450951724b",
+    "f4feccb2c40d841e", "58f537c6ef96db50", "8a29ea6a33d6bcbb", "a8568891bd64a5a5",
+    "471a53362894f880", "10b7f510b0aa4877", "8557856b895812d0", "8e1df567c0f3d526",
+    "dbe1352e2e06b973", "cfe97f0f04d6b128", "fe1168511e01c0bd", "3649f30e0c7cd06c",
+    "c54ee8e116736f7b", "a9a76e64033ed774", "2848e62fce3f0dee", "62bf2e7d732015cd",
+    "7304a6b67f6e1839", "5b02b51538334178", "6ef654721133f8b4", "be0ea571813ad178",
+    "77f440674c15b1f3", "825fd56cf05f6d87", "5b310ca4c8f8ed1a", "437bc07f526c08b1",
+    "b36e458b9ca9a930", "8f3100e184cffbcf", "92da29485fb0160c", "ae0030a642ab5099",
+    "e82d3f1d95042ae4", "4f5696075e5653fc", "e988d84aded3d410", "abfd62e9f034b4e3",
+    "96a93ebe9a7ab6ff", "8aac0699e0f135da", "0dfd9092d740c1e8", "0bb733665a60a20e",
+    "ceba350823df294b", "e0c8748ad398a1e3", "b683fea197b6dd88", "698445ff5eea98e9",
+    "77fb6be562d3d274", "4e09492d25fb400e", "d17cf4f0aa365482", "6a0edc9880e22ec9",
+    "741cd6ce8160573b", "7b559fed4d23b83b", "e18a79867eb41311", "35bcc49e7fc4f80d",
+    "be9134977b7b5714", "09f4f5d7aea73dfe", "90ca95dddb3dcefd", "0dba82f13b8e2248",
+    "4f00f39f37575653", "c4fcc01f14aabbf6", "395b9988eb49b43c", "a61858277fe0db0c",
+    "51f06c70edfd4eb3", "ce2cef8376ce68da", "9d6792c2f94e04c6", "8b321755ac4aacf7",
+    "308c995a0546a2c2", "eb77da57964d88a5", "f73cff5bea9751b4", "27840d5127bdaaa3",
+    "74b1be944daf9bdc", "03083c627fe1ad98", "68708ff4675d1f14", "e1fd6e57098afdbb",
+    "c861abbbfd704450", "7cf84731e9a8b192", "cc921c383221487d", "7195b2bb7421fbc7",
+    "871e215aea574ea9", "6eeb02277770dcdc", "5614e6a11af71aa4", "1110ce064066a1dc",
+    "8c943007e9b06483", "a547c2209f2c0afb", "37bbbfb6a58cd680", "336e57d57f635a83",
+    "e058b2590b1eb3ca", "0e662e769d8caeaa", "20d243936731f627", "0df87a59a2c95a18",
+    "7281803e54a57e52", "d424520ba16ad7e6", "0963abc2363e5edf", "6640005cd57baac6",
+    "8f666fa48df4c90d", "13accf89e335bc1f", "d9b508271e18e7a4", "e7e6453e72368fa9",
+    "a8b73a1b1656ab6f", "cc24e9384cdde704", "7631505e624f97ab", "c5425d689b107b7d",
+    "78e9bfa542f00d58", "14e6c2339528dc68", "e36c208b044452be", "c30c57e7d40fd7e0",
+    "259b962e916a5136", "7aab5607bcdee5e4", "89c38816af32fe87", "1e9bb539b27f42f7",
+    "58ff9fe2ac70dda2", "e28e14e8b029a5f1", "7c60e20d8f6fff9d", "51f24bd12c0945bf",
+    "72d8f1fb348e55f4", "bcb2a22c9273c230", "af63fbd2963cc4d5", "dcc26d17dc198cf1",
+    "7a3228d54f08fbb6", "5f7cf8a64a95345f", "308146d185670bdf", "6b8f5a03111f0241",
 }
 
 LICENSE_ENV_NAMES = (
@@ -346,7 +398,7 @@ def validate_license_offline(raw_key=None) -> dict:
     if not raw_key or not isinstance(raw_key, str):
         return _fail("No license key")
     key = raw_key.strip().strip("\"'").strip()
-    url_m = re.search(r"(?:[?&#](?:restore|team_restore|key|ps_pro)=)([^&#\s]+)", key, re.IGNORECASE)
+    url_m = re.search(r"(?:[?&#](?:activate|restore|restore_key|pro_restore|team_restore|key|ps_pro)=)([^&#\s]+)", key, re.IGNORECASE)
     if url_m:
         try:
             from urllib.parse import unquote
@@ -441,13 +493,19 @@ def validate_license_offline(raw_key=None) -> dict:
             if not exp_sec or (now_ms / 1000.0) >= float(exp_sec):
                 return _fail("JWT expired")
             tier = str(payload.get("tier") or "PRO").upper().strip()
-            is_eval = tier in ("EVAL", "EVALUATION")
+            is_eval = tier in ("EVAL", "EVALUATION", "DEVELOPER_EVAL")
             is_pro = not is_eval and tier in PRO_ELIGIBLE_TIERS
             if not is_eval and not is_pro:
                 return _fail("Unsupported JWT tier")
             allowed_profiles = None
             if not is_eval:
-                raw_allowed = payload.get("allowed_profiles") or payload.get("allowedProfiles")
+                features = payload.get("features")
+                raw_allowed = (
+                    payload.get("allowed_profiles")
+                    or payload.get("allowedProfiles")
+                    or (features.get("allowed_profiles") if isinstance(features, dict) else None)
+                    or (features.get("allowedProfiles") if isinstance(features, dict) else None)
+                )
                 if isinstance(raw_allowed, list) and raw_allowed and not any(str(p).strip() in ("*", "all") for p in raw_allowed):
                     allowed_profiles = list(dict.fromkeys(_canonical_profile_slug(p) for p in raw_allowed if str(p).strip()))
             return {"valid": True, "is_pro": is_pro, "is_eval": is_eval, "tier": "EVAL" if is_eval else tier, "allowed_profiles": allowed_profiles, "reason": None}
@@ -512,25 +570,22 @@ def validate_license_offline(raw_key=None) -> dict:
             if is_ztds_v2:
                 return _fail("ZTDS-LIC-v2 requires Node 24+ runtime with ps-license-manager.cjs")
 
-    # 4. Pure-Python offline PS-<TIER>-* V2 MAC verification
+    # 4. Pure-Python offline PS-<TIER>-* sealed legacy allowlist verification (zero symmetric signing secret)
     parts = upper_key.split("-")
     v2_tiers = {"PRO", "TEAMS", "SDK", "SDK_INTERNAL", "SDK_OEM", "OEM", "ENTERPRISE", "ENT", "ENTERPRISE_AIRGAP"}
     if len(parts) == 4 and parts[0] == "PS" and parts[1] in v2_tiers:
         raw_tier = parts[1]
         canon_tier = "ENTERPRISE" if raw_tier == "ENT" else raw_tier
         core, checksum = parts[2], parts[3]
-        if len(core) == 8 and re.match(r"^[A-Z0-9]{8}$", core) and re.match(r"^\d{4}$", checksum):
-            alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-            seal_mask = [9, 50, 61, 223, 192, 228, 247, 135, 160, 187, 72, 123, 122, 11, 30, 47, 177, 166, 155, 138, 144, 193, 205, 77, 47, 108, 120, 21, 86, 62, 186, 227, 128, 128]
-            mac_secret = "".join(chr(b ^ ((idx * 19 + 0x53) & 0xFF)) for idx, b in enumerate(seal_mask))
-            core6 = core[:6]
-            mac_hex = _sha256_hex(f"{mac_secret}:{raw_tier}:{core6}")
-            expected_core = core6 + alphabet[int(mac_hex[0:4], 16) % 32] + alphabet[int(mac_hex[4:8], 16) % 32]
-            if hmac.compare_digest(expected_core, core):
-                tag_hex = _sha256_hex(f"{mac_secret}:TAG:{raw_tier}:{expected_core}")
-                expected_checksum = str((int(tag_hex[0:8], 16) & 0xFFFFFFFF) % 9999).zfill(4)
-                if hmac.compare_digest(expected_checksum, checksum) and canon_tier in PRO_ELIGIBLE_TIERS:
-                    return {"valid": True, "is_pro": True, "is_eval": False, "tier": canon_tier, "allowed_profiles": None, "reason": None}
+        if re.match(r"^[A-Z0-9]{6,12}$", core) and re.match(r"^\d{4}$", checksum):
+            v2_seal_digest = _sha256_hex("ZTDS_V2_SEAL:" + upper_key)[:16]
+            v1_seal_digest = _sha256_hex("ZTDS_V1_SEAL:" + upper_key)[:16]
+            if (
+                v2_seal_digest in LEGACY_V2_AUTHORIZED_DIGESTS
+                or v1_seal_digest in LEGACY_V1_AUTHORIZED_DIGESTS
+            ) and canon_tier in PRO_ELIGIBLE_TIERS:
+                return {"valid": True, "is_pro": True, "is_eval": False, "tier": canon_tier, "allowed_profiles": None, "reason": None}
+        return _fail("Unauthorized or forged license key")
 
     return _fail("Invalid or unverified license key")
 

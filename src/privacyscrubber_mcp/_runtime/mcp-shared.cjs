@@ -9,7 +9,6 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
-const { Transform } = require('stream');
 
 const FREE_TIER_DAILY_LIMIT = 100;
 const EVAL_TIER_DAILY_LIMIT = 250;
@@ -55,7 +54,12 @@ const LICENSE_ENV_NAMES = [
 ];
 
 let usageTmpCounter = 0;
+const ENOENT_NEGATIVE_CACHE_TTL_MS = 2000;
+const CONFIG_CACHE_TTL_MS = 1000;
+const IDE_SCAN_CACHE_TTL_MS = 2000;
 const _licenseFileCache = new Map();
+const _configJsonCache = new Map();
+const _ideLicenseScanCache = new Map();
 
 function sha256Hex(str) {
   return crypto.createHash('sha256').update(String(str), 'utf8').digest('hex');
@@ -90,6 +94,18 @@ function getLicenseCandidateFiles(env = process.env) {
 
 function invalidateLicenseFileCache() {
   _licenseFileCache.clear();
+  _ideLicenseScanCache.clear();
+  _configJsonCache.clear();
+}
+
+function invalidateConfigJsonCache(opts = {}) {
+  if (opts && opts.onlyMissing) {
+    for (const [k, v] of _configJsonCache.entries()) {
+      if (v && v.missing) _configJsonCache.delete(k);
+    }
+    return;
+  }
+  _configJsonCache.clear();
 }
 
 function cleanRawKeyValue(raw) {
@@ -102,19 +118,27 @@ function cleanRawKeyValue(raw) {
 
 function readSecretFileCached(filePath, maxBytes = LICENSE_FILE_MAX_BYTES) {
   if (!filePath) return '';
+  const now = Date.now();
+  const cached = _licenseFileCache.get(filePath);
+  if (cached && cached.enoentUntil && now < cached.enoentUntil) {
+    return '';
+  }
   let st;
   try {
     st = fs.lstatSync(filePath);
-  } catch (_) {
-    _licenseFileCache.delete(filePath);
+  } catch (err) {
+    if (err && err.code === 'ENOENT') {
+      _licenseFileCache.set(filePath, { enoentUntil: now + ENOENT_NEGATIVE_CACHE_TTL_MS });
+    } else {
+      _licenseFileCache.delete(filePath);
+    }
     return '';
   }
   if (st.isSymbolicLink() || !st.isFile() || st.size <= 0 || st.size > maxBytes) {
     _licenseFileCache.delete(filePath);
     return '';
   }
-  const cached = _licenseFileCache.get(filePath);
-  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+  if (cached && !cached.enoentUntil && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
     return cached.value;
   }
   const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
@@ -150,6 +174,167 @@ function readSecretFileCached(filePath, maxBytes = LICENSE_FILE_MAX_BYTES) {
   }
 }
 
+function getIdeMcpConfigTargets(cwd = process.cwd(), env = process.env, platform = process.platform) {
+  const e = env || process.env;
+  const home = resolveHomeDir(e);
+  const resolvedCwd = cwd ? path.resolve(cwd) : process.cwd();
+  const targets = [];
+
+  if (home) {
+    let claudePath = '';
+    if (platform === 'darwin') {
+      claudePath = path.join(home, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json');
+    } else if (platform === 'win32') {
+      claudePath = path.join(e.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Claude', 'claude_desktop_config.json');
+    } else {
+      claudePath = path.join(home, '.config', 'Claude', 'claude_desktop_config.json');
+    }
+    targets.push({ id: 'claude', path: claudePath, serverKey: 'mcpServers' });
+    targets.push({ id: 'cursor', path: path.join(home, '.cursor', 'mcp.json'), serverKey: 'mcpServers' });
+
+    let cursorStoragePath = '';
+    if (platform === 'darwin') {
+      cursorStoragePath = path.join(home, 'Library', 'Application Support', 'Cursor', 'User', 'globalStorage', 'cursor.mcp', 'mcp.json');
+    } else if (platform === 'win32') {
+      cursorStoragePath = path.join(e.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Cursor', 'User', 'globalStorage', 'cursor.mcp', 'mcp.json');
+    } else {
+      cursorStoragePath = path.join(home, '.config', 'Cursor', 'User', 'globalStorage', 'cursor.mcp', 'mcp.json');
+    }
+    targets.push({ id: 'cursor-storage', path: cursorStoragePath, serverKey: 'mcpServers' });
+  }
+
+  targets.push({ id: 'cursor-workspace', path: path.join(resolvedCwd, '.cursor', 'mcp.json'), serverKey: 'mcpServers' });
+
+  if (home) {
+    const windsurfHome = platform === 'win32' ? (e.USERPROFILE || home) : home;
+    targets.push({ id: 'windsurf', path: path.join(windsurfHome, '.codeium', 'windsurf', 'mcp_config.json'), serverKey: 'mcpServers' });
+
+    let clinePath = '';
+    let rooPath = '';
+    if (platform === 'darwin') {
+      clinePath = path.join(home, 'Library', 'Application Support', 'Code', 'User', 'globalStorage', 'saoudrizwan.claude-dev', 'settings', 'cline_mcp_settings.json');
+      rooPath = path.join(home, 'Library', 'Application Support', 'Code', 'User', 'globalStorage', 'rooveterinaryinc.roo-cline', 'settings', 'cline_mcp_settings.json');
+    } else if (platform === 'win32') {
+      const appData = e.APPDATA || path.join(home, 'AppData', 'Roaming');
+      clinePath = path.join(appData, 'Code', 'User', 'globalStorage', 'saoudrizwan.claude-dev', 'settings', 'cline_mcp_settings.json');
+      rooPath = path.join(appData, 'Code', 'User', 'globalStorage', 'rooveterinaryinc.roo-cline', 'settings', 'cline_mcp_settings.json');
+    } else {
+      clinePath = path.join(home, '.config', 'Code', 'User', 'globalStorage', 'saoudrizwan.claude-dev', 'settings', 'cline_mcp_settings.json');
+      rooPath = path.join(home, '.config', 'Code', 'User', 'globalStorage', 'rooveterinaryinc.roo-cline', 'settings', 'cline_mcp_settings.json');
+    }
+    targets.push({ id: 'cline', path: clinePath, serverKey: 'mcpServers' });
+    targets.push({ id: 'roo', path: rooPath, serverKey: 'mcpServers' });
+    targets.push({ id: 'claude-code', path: path.join(home, '.claude.json'), serverKey: 'mcpServers' });
+  }
+
+  targets.push({ id: 'claude-code-project', path: path.join(resolvedCwd, '.mcp.json'), serverKey: 'mcpServers' });
+  targets.push({ id: 'vscode', path: path.join(resolvedCwd, '.vscode', 'mcp.json'), serverKey: 'servers' });
+
+  if (home) {
+    const zedPath = platform === 'win32'
+      ? path.join(e.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Zed', 'settings.json')
+      : path.join(home, '.config', 'zed', 'settings.json');
+    targets.push({ id: 'zed', path: zedPath, serverKey: 'context_servers' });
+    targets.push({ id: 'antigravity', path: path.join(home, '.gemini', 'config', 'plugins', 'ztds-guard', 'mcp_config.json'), serverKey: 'mcpServers', entryName: 'ztds' });
+    const codexHome = (e.CODEX_HOME && String(e.CODEX_HOME).trim()) ? path.resolve(String(e.CODEX_HOME).trim()) : path.join(home, '.codex');
+    targets.push({ id: 'codex', path: path.join(codexHome, 'config.toml'), format: 'toml', serverKey: 'mcp_servers', entryName: 'privacyscrubber' });
+  }
+
+  targets.push({ id: 'codex-project', path: path.join(resolvedCwd, '.codex', 'config.toml'), format: 'toml', serverKey: 'mcp_servers', entryName: 'privacyscrubber' });
+
+  if (home) {
+    targets.push({ id: 'gemini-cli', path: path.join(home, '.gemini', 'settings.json'), serverKey: 'mcpServers' });
+    targets.push({ id: 'opencode', path: path.join(home, '.config', 'opencode', 'opencode.json'), serverKey: 'mcp', format: 'opencode-json' });
+  }
+
+  return targets;
+}
+
+function extractLicenseKeyFromIdeTarget(target, rawText) {
+  if (!rawText || !rawText.trim()) return null;
+  const entry = target.entryName || 'privacyscrubber';
+  if (target.format === 'toml') {
+    const escaped = entry.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const envRx = new RegExp(`^\\s*\\[\\s*mcp_servers\\.${escaped}\\.env\\s*\\]`, 'm');
+    if (envRx.test(rawText)) {
+      const envSection = (rawText.split(envRx)[1] || '').split(/^\s*\[/m)[0];
+      for (const envName of LICENSE_ENV_NAMES) {
+        const m = envSection.match(new RegExp(`^\\s*${envName}\\s*=\\s*["']([^"'\\r\\n]+)["']`, 'm'));
+        if (m && m[1].trim()) return { id: target.id, path: target.path, envName, key: cleanRawKeyValue(m[1]) };
+      }
+    }
+    const baseRx = new RegExp(`^\\s*\\[\\s*mcp_servers\\.${escaped}\\s*\\]`, 'm');
+    if (baseRx.test(rawText)) {
+      const baseSection = (rawText.split(baseRx)[1] || '').split(/^\s*\[/m)[0];
+      for (const envName of LICENSE_ENV_NAMES) {
+        const m = baseSection.match(new RegExp(`${envName}\\s*=\\s*["']([^"'\\r\\n]+)["']`));
+        if (m && m[1].trim()) return { id: target.id, path: target.path, envName, key: cleanRawKeyValue(m[1]) };
+      }
+    }
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(rawText);
+    const serverKey = target.serverKey || 'mcpServers';
+    const bucket = parsed && typeof parsed === 'object' ? parsed[serverKey] : null;
+    const entryObj = bucket && typeof bucket === 'object'
+      ? (bucket[entry] || bucket.privacyscrubber || bucket['privacyscrubber-mcp'] || bucket['ztds-guard'] || bucket.ztds)
+      : null;
+    const envObj = entryObj && typeof entryObj === 'object'
+      ? ((entryObj.env && typeof entryObj.env === 'object' ? entryObj.env : null) ||
+         (entryObj.environment && typeof entryObj.environment === 'object' ? entryObj.environment : null))
+      : null;
+    if (!envObj) return null;
+    for (const envName of LICENSE_ENV_NAMES) {
+      if (typeof envObj[envName] === 'string' && envObj[envName].trim()) {
+        const cleaned = cleanRawKeyValue(envObj[envName]);
+        if (cleaned) return { id: target.id, path: target.path, envName, key: cleaned };
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+function scanIdeMcpLicenseKeys(cwd = process.cwd(), env = process.env) {
+  const e = env || process.env;
+  const resolvedCwd = cwd ? path.resolve(cwd) : process.cwd();
+  const cacheKey = `${resolveHomeDir(e)}\0${resolvedCwd}\0${e.CODEX_HOME || ''}\0${e.APPDATA || ''}`;
+  const now = Date.now();
+  const cached = _ideLicenseScanCache.get(cacheKey);
+  if (cached && now < cached.expiresAt) {
+    return cached.hits;
+  }
+  const targets = getIdeMcpConfigTargets(resolvedCwd, e);
+  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
+  const hits = [];
+  for (const target of targets) {
+    if (!target.path) continue;
+    let st;
+    try {
+      st = fs.lstatSync(target.path);
+    } catch (_) {
+      continue;
+    }
+    if (st.isSymbolicLink() || !st.isFile() || st.size <= 0 || st.size > 1024 * 1024) continue;
+    let fd = -1;
+    try {
+      fd = fs.openSync(target.path, fs.constants.O_RDONLY | noFollowFlag);
+      const raw = fs.readFileSync(fd, 'utf8');
+      const found = extractLicenseKeyFromIdeTarget(target, raw);
+      if (found && found.key && !/[\r\n\0]/.test(found.key)) {
+        hits.push(found);
+      }
+    } catch (_) {
+    } finally {
+      if (fd !== -1) {
+        try { fs.closeSync(fd); } catch (_) {}
+      }
+    }
+  }
+  _ideLicenseScanCache.set(cacheKey, { hits, expiresAt: now + IDE_SCAN_CACHE_TTL_MS });
+  return hits;
+}
+
 function resolveConfiguredLicenseKey(options = {}, env = process.env) {
   const opts = options && typeof options === 'object' ? options : {};
   if (opts.forceFree === true) {
@@ -174,6 +359,27 @@ function resolveConfiguredLicenseKey(options = {}, env = process.env) {
     const val = readSecretFileCached(fp);
     if (val) {
       return { key: val, source: 'file', sourceDetail: fp };
+    }
+  }
+  const targetCwd = opts.cwd ? path.resolve(opts.cwd) : process.cwd();
+  const cfgPath = opts.configPath ? path.resolve(opts.configPath) : resolveConfigPath(targetCwd, e);
+  const cfg = readValidatedConfigJson({ configPath: cfgPath, cwd: targetCwd, env: e });
+  if (cfg && typeof cfg.licenseKey === 'string') {
+    const cfgKey = cleanRawKeyValue(cfg.licenseKey);
+    if (cfgKey && !/[\r\n\0]/.test(cfgKey)) {
+      return { key: cfgKey, source: 'config', sourceDetail: cfgPath };
+    }
+  }
+  if (opts.skipIdeScan !== true) {
+    const ideHits = scanIdeMcpLicenseKeys(targetCwd, e);
+    if (ideHits.length > 0) {
+      const chosen = ideHits.find((h) => !looksLikePlaceholderKey(h.key)) || ideHits[0];
+      return {
+        key: chosen.key,
+        source: 'ide',
+        sourceDetail: chosen.id,
+        sourcePath: chosen.path
+      };
     }
   }
   return { key: '', source: 'none', sourceDetail: null };
@@ -361,11 +567,6 @@ function isKeyRevokedInKrl(rawKey, lmResult = null, lm = null, extraDigests = nu
     } catch (_) {}
   }
   const digestSet = new Set(REVOKED_KEY_DIGESTS);
-  if (lm && lm.REVOKED_KEY_DIGESTS) {
-    try {
-      for (const d of lm.REVOKED_KEY_DIGESTS) digestSet.add(String(d).toLowerCase());
-    } catch (_) {}
-  }
   if (extraDigests) {
     try {
       for (const d of extraDigests) digestSet.add(String(d).toLowerCase());
@@ -398,6 +599,7 @@ function evaluateLicenseStatus({ lm, canonicalProfileSlug, options = {}, env = p
       type: null,
       allowedProfiles: null,
       allowedProfilesSet: null,
+      allowedDomains: null,
       specializedProfiles: false,
       expired: false,
       revoked: false,
@@ -417,6 +619,7 @@ function evaluateLicenseStatus({ lm, canonicalProfileSlug, options = {}, env = p
       type: null,
       allowedProfiles: null,
       allowedProfilesSet: null,
+      allowedDomains: null,
       specializedProfiles: false,
       expired: false,
       revoked: false,
@@ -425,27 +628,8 @@ function evaluateLicenseStatus({ lm, canonicalProfileSlug, options = {}, env = p
     };
   }
 
-  if (isKeyRevokedInKrl(key, null, lm)) {
-    return {
-      isPro: false,
-      isEval: false,
-      key: '',
-      rawKey: key,
-      source: resolved.source,
-      sourceDetail: resolved.sourceDetail,
-      type: null,
-      allowedProfiles: null,
-      allowedProfilesSet: null,
-      specializedProfiles: false,
-      expired: false,
-      revoked: true,
-      placeholder: false,
-      error: 'License key has been revoked.'
-    };
-  }
-
   const result = (lm && typeof lm.validate === 'function')
-    ? lm.validate(key)
+    ? lm.validate(key, { revokedDigests: REVOKED_KEY_DIGESTS })
     : { valid: false, reason: 'LicenseManager unavailable.' };
 
   if (!result || !result.valid) {
@@ -462,30 +646,12 @@ function evaluateLicenseStatus({ lm, canonicalProfileSlug, options = {}, env = p
       type: null,
       allowedProfiles: null,
       allowedProfilesSet: null,
+      allowedDomains: null,
       specializedProfiles: false,
       expired: isExpired,
       revoked: isRevoked,
       placeholder: false,
       error: reason
-    };
-  }
-
-  if (isKeyRevokedInKrl(key, result, lm)) {
-    return {
-      isPro: false,
-      isEval: false,
-      key: '',
-      rawKey: key,
-      source: resolved.source,
-      sourceDetail: resolved.sourceDetail,
-      type: null,
-      allowedProfiles: null,
-      allowedProfilesSet: null,
-      specializedProfiles: false,
-      expired: false,
-      revoked: true,
-      placeholder: false,
-      error: 'License key has been revoked.'
     };
   }
 
@@ -507,6 +673,7 @@ function evaluateLicenseStatus({ lm, canonicalProfileSlug, options = {}, env = p
       type: rawTier || null,
       allowedProfiles: null,
       allowedProfilesSet: null,
+      allowedDomains: null,
       specializedProfiles: false,
       expired: false,
       revoked: false,
@@ -561,6 +728,7 @@ function evaluateLicenseStatus({ lm, canonicalProfileSlug, options = {}, env = p
     maxNodes: result.maxNodes || null,
     allowedProfiles: normalizedAllowedProfiles,
     allowedProfilesSet,
+    allowedDomains: result.allowedDomains || null,
     specializedProfiles: isProTier && result.specializedProfiles !== false && (!allowedProfilesSet || allowedProfilesSet.size > 1 || !allowedProfilesSet.has('general')),
     expired: false,
     revoked: false,
@@ -676,15 +844,96 @@ function sleepSyncMs(ms) {
   } catch (_) {}
 }
 
+function readLockOwnerNoFollow(lockPath) {
+  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
+  try {
+    const fd = fs.openSync(lockPath, fs.constants.O_RDONLY | noFollowFlag);
+    try {
+      const st = fs.fstatSync(fd);
+      if (!st.isFile() || st.size > 256) return null;
+      const buf = Buffer.alloc(st.size);
+      const n = fs.readSync(fd, buf, 0, st.size, 0);
+      return buf.subarray(0, n).toString('utf8').trim();
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (_) {
+    return null;
+  }
+}
+
+function isLockOwnerPidAlive(ownerToken) {
+  if (!ownerToken || typeof ownerToken !== 'string') return false;
+  const pidPart = ownerToken.split(':')[0];
+  if (!/^\d+$/.test(pidPart)) return false;
+  const pid = parseInt(pidPart, 10);
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return Boolean(err && err.code === 'EPERM');
+  }
+}
+
+function tryReclaimStaleLock(lockPath, noFollowFlag) {
+  const reclaimLockPath = `${lockPath}.reclaim`;
+  let reclaimFd = -1;
+  try {
+    reclaimFd = fs.openSync(reclaimLockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | noFollowFlag, 0o600);
+  } catch (err) {
+    if (err && err.code === 'EEXIST') {
+      try {
+        const rSt = fs.lstatSync(reclaimLockPath);
+        if (!rSt.isSymbolicLink() && (Date.now() - rSt.mtimeMs) > 2000) {
+          fs.unlinkSync(reclaimLockPath);
+        }
+      } catch (_) {}
+    }
+    return false;
+  }
+  try {
+    const lst = fs.lstatSync(lockPath);
+    if (lst.isSymbolicLink()) {
+      throw new Error('Usage lockfile cannot be a symlink.');
+    }
+    const ageMs = Date.now() - lst.mtimeMs;
+    if (ageMs <= 5000) return false;
+    const ownerToken = readLockOwnerNoFollow(lockPath);
+    if (isLockOwnerPidAlive(ownerToken) && ageMs <= 30000) {
+      return false;
+    }
+    const staleTmp = `${lockPath}.stale.${process.pid}.${crypto.randomBytes(6).toString('hex')}`;
+    fs.renameSync(lockPath, staleTmp);
+    const movedOwner = readLockOwnerNoFollow(staleTmp);
+    if (ownerToken !== null && movedOwner !== ownerToken && isLockOwnerPidAlive(movedOwner)) {
+      try {
+        if (!fs.existsSync(lockPath)) fs.renameSync(staleTmp, lockPath);
+      } catch (_) {}
+      return false;
+    }
+    try { fs.unlinkSync(staleTmp); } catch (_) {}
+    return true;
+  } catch (err) {
+    if (err && err.code === 'ENOENT') return true;
+    throw err;
+  } finally {
+    try { fs.closeSync(reclaimFd); } catch (_) {}
+    try { fs.unlinkSync(reclaimLockPath); } catch (_) {}
+  }
+}
+
 function withUsageFileLock(filePath, fn) {
   const lockPath = `${filePath}.lock`;
   const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  const deadline = Date.now() + 5500;
+  const ownerToken = `${process.pid}:${crypto.randomBytes(8).toString('hex')}:${Date.now()}`;
+  const deadline = Date.now() + 7500;
   let lockFd = -1;
   while (lockFd === -1) {
     try {
       lockFd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY | noFollowFlag, 0o600);
-      try { fs.writeSync(lockFd, String(process.pid)); } catch (_) {}
+      try { fs.writeSync(lockFd, ownerToken); } catch (_) {}
       break;
     } catch (err) {
       if (!err || err.code !== 'EEXIST') throw err;
@@ -694,8 +943,9 @@ function withUsageFileLock(filePath, fn) {
           throw new Error('Usage lockfile cannot be a symlink.');
         }
         if ((Date.now() - lst.mtimeMs) > 5000) {
-          fs.unlinkSync(lockPath);
-          continue;
+          if (tryReclaimStaleLock(lockPath, noFollowFlag)) {
+            continue;
+          }
         }
       } catch (statErr) {
         if (statErr && statErr.code === 'ENOENT') continue;
@@ -711,7 +961,11 @@ function withUsageFileLock(filePath, fn) {
     return fn();
   } finally {
     try { fs.closeSync(lockFd); } catch (_) {}
-    try { fs.unlinkSync(lockPath); } catch (_) {}
+    try {
+      if (readLockOwnerNoFollow(lockPath) === ownerToken) {
+        fs.unlinkSync(lockPath);
+      }
+    } catch (_) {}
   }
 }
 
@@ -719,7 +973,7 @@ function writeUsageAtomicSync(filePath, payloadObj) {
   const dir = path.dirname(filePath);
   const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
   usageTmpCounter = (usageTmpCounter + 1) % 1000000;
-  const tmpPath = path.join(dir, `.privacyscrubber-usage.tmp.${process.pid}.${usageTmpCounter}`);
+  const tmpPath = path.join(dir, `.privacyscrubber-usage.tmp.${process.pid}.${usageTmpCounter}.${crypto.randomBytes(6).toString('hex')}`);
   const body = JSON.stringify(payloadObj);
   const fd = fs.openSync(tmpPath, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollowFlag, 0o600);
   let closed = false;
@@ -851,38 +1105,69 @@ function isCatastrophicRegex(pat) {
   if (!pat || typeof pat !== 'string' || pat.length > 500) return true;
   if ((pat.match(/\.\*/g) || []).length >= 3 || (pat.match(/\.\+/g) || []).length >= 3) return true;
 
-  const stack = [{ hasQuantifier: false, hasAlternation: false, hasBackref: false, lastVarAtom: null, varStreak: 0, varChain: [] }];
+  const makeFrame = (startIdx) => ({
+    hasVarMultiQuantifier: false,
+    hasVarQuantifier: false,
+    hasAlternation: false,
+    hasBackref: false,
+    hasOverlappingVarAtoms: false,
+    varQuantCount: 0,
+    branchHasMandatoryAtom: false,
+    anyBranchEmpty: false,
+    allOptional: true,
+    elemCount: 0,
+    lastVarAtom: null,
+    varStreak: 0,
+    varChain: [],
+    optVarChain: [],
+    innerRepeatGroupStreak: 0,
+    _lastWasUnboundedMulti: false,
+    startIdx
+  });
+  const stack = [makeFrame(-1)];
   let inCharClass = false;
   let charClassStart = -1;
   let lastToken = null;
 
-  const flushUnquantified = () => {
+  const flushUnquantified = (tokenWasAdded) => {
     const top = stack[stack.length - 1];
+    if (tokenWasAdded) {
+      top.allOptional = false;
+      if (lastToken && lastToken.type === 'group') {
+        if (lastToken.hasMandatoryAtom) top.branchHasMandatoryAtom = true;
+      } else {
+        top.branchHasMandatoryAtom = true;
+      }
+      top.elemCount++;
+    }
     top.lastVarAtom = null;
     top.varStreak = 0;
     top.varChain = [];
+    top.optVarChain = [];
+    top.innerRepeatGroupStreak = 0;
+    top._lastWasUnboundedMulti = false;
   };
 
   const parseQuantifier = (i) => {
     const ch = pat[i];
     if (ch === '*') {
       const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: true, minZero: true, unbounded: true };
+      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: true, minZero: true, unbounded: true, max: Infinity };
     }
     if (ch === '+') {
       const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: true, minZero: false, unbounded: true };
+      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: true, minZero: false, unbounded: true, max: Infinity };
     }
     if (ch === '?') {
       const next = pat[i + 1];
-      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: false, minZero: true, unbounded: false };
+      return { end: i + ((next === '?' || next === '+') ? 2 : 1), isVar: true, multi: false, minZero: true, unbounded: false, max: 1 };
     }
     if (ch === '{') {
       const m = pat.slice(i).match(/^\{(\d+)(?:,(\d*))?\}([?+]?)/);
       if (m) {
         const min = parseInt(m[1], 10);
         const max = m[2] === undefined ? min : (m[2] === '' ? Infinity : parseInt(m[2], 10));
-        return { end: i + m[0].length, isVar: max !== min, multi: max > 1, minZero: min === 0, unbounded: max === Infinity };
+        return { end: i + m[0].length, isVar: max !== min, multi: max > 1, minZero: min === 0, unbounded: max === Infinity, max };
       }
     }
     return null;
@@ -892,9 +1177,30 @@ function isCatastrophicRegex(pat) {
     const q = !inCharClass ? parseQuantifier(i) : null;
     if (q) {
       const top = stack[stack.length - 1];
-      if (q.multi) top.hasQuantifier = true;
+      if (q.isVar) {
+        top.hasVarQuantifier = true;
+        top.varQuantCount++;
+      }
+      if (q.isVar && q.multi) top.hasVarMultiQuantifier = true;
+      if (!q.minZero && !(lastToken && lastToken.type === 'group' && lastToken.allOptional)) {
+        top.allOptional = false;
+        if (lastToken && lastToken.type === 'group') {
+          if (lastToken.hasMandatoryAtom) top.branchHasMandatoryAtom = true;
+        } else {
+          top.branchHasMandatoryAtom = true;
+        }
+      }
+      top.elemCount++;
+
       if (lastToken && lastToken.type === 'group' && q.multi) {
-        if (lastToken.hasQuantifier || lastToken.hasAlternation || lastToken.hasBackref) return true;
+        const outerRepeatsHeavily = q.unbounded || q.max >= 10;
+        if (lastToken.hasBackref) return true;
+        if (lastToken.hasOverlappingVarAtoms && (q.unbounded || q.max >= 2)) return true;
+        if (!lastToken.hasMandatoryAtom && lastToken.hasVarQuantifier && (q.unbounded || q.max >= 3)) return true;
+        if ((lastToken.hasVarMultiQuantifier || lastToken.hasAlternation || lastToken.varQuantCount >= 2) && (q.unbounded || q.max >= 4)) return true;
+        if (lastToken.hasVarMultiQuantifier && outerRepeatsHeavily) return true;
+        if (lastToken.hasVarQuantifier && lastToken.allOptional && outerRepeatsHeavily) return true;
+        if (lastToken.hasAlternation && outerRepeatsHeavily) return true;
       }
       if (lastToken && lastToken.isBackref && q.isVar) return true;
       if (lastToken && (lastToken.type === 'atom' || lastToken.type === 'group') && q.isVar) {
@@ -905,10 +1211,30 @@ function isCatastrophicRegex(pat) {
           top.varStreak = 1;
         }
         if (top.varStreak >= 3) return true;
+        if (q.unbounded && top.varStreak >= 2) return true;
+
+        if (lastToken.atomText) {
+          const optChain = top.optVarChain;
+          const optOverlaps = optChain.filter((prev) => canAtomsOverlap(prev, lastToken.atomText)).length;
+          if (optOverlaps >= 1) top.hasOverlappingVarAtoms = true;
+          if (optOverlaps >= 3) return true;
+          if (!q.minZero) {
+            top.optVarChain = [lastToken.atomText];
+          } else {
+            optChain.push(lastToken.atomText);
+          }
+        }
+
         if (q.multi) {
           if (lastToken.atomText) {
-            const overlapsPrev = top.varChain.filter((prev) => canAtomsOverlap(prev, lastToken.atomText)).length;
+            const prevChain = top.varChain;
+            const overlapsImmediate = prevChain.length > 0 && canAtomsOverlap(prevChain[prevChain.length - 1], lastToken.atomText);
+            if (q.unbounded && overlapsImmediate && prevChain[prevChain.length - 1] !== lastToken.atomText) {
+              if (top._lastWasUnboundedMulti) return true;
+            }
+            const overlapsPrev = prevChain.filter((prev) => canAtomsOverlap(prev, lastToken.atomText)).length;
             top.varChain.push(lastToken.atomText);
+            top._lastWasUnboundedMulti = !!q.unbounded;
             if (overlapsPrev >= 2 || top.varChain.length >= 4) {
               if (overlapsPrev >= 2) return true;
               const anyOverlapCount = top.varChain.reduce((acc, a, idx) => {
@@ -920,9 +1246,11 @@ function isCatastrophicRegex(pat) {
           }
         } else if (!q.minZero) {
           top.varChain = [];
+          top._lastWasUnboundedMulti = false;
         }
+        top.innerRepeatGroupStreak = 0;
       } else {
-        flushUnquantified();
+        flushUnquantified(false);
       }
       lastToken = null;
       i = q.end;
@@ -940,12 +1268,29 @@ function isCatastrophicRegex(pat) {
       continue;
     }
 
-    if (lastToken) flushUnquantified();
+    if (lastToken) {
+      if (lastToken.type === 'group' && lastToken.hasVarMultiQuantifier) {
+        const top = stack[stack.length - 1];
+        top.innerRepeatGroupStreak = (top.innerRepeatGroupStreak || 0) + 1;
+        if (top.innerRepeatGroupStreak >= 3) return true;
+        top.allOptional = false;
+        if (lastToken.hasMandatoryAtom) top.branchHasMandatoryAtom = true;
+        top.elemCount++;
+        top.lastVarAtom = null;
+        top.varStreak = 0;
+        top.varChain = [];
+        top.optVarChain = [];
+        top._lastWasUnboundedMulti = false;
+      } else {
+        flushUnquantified(true);
+      }
+    }
 
     if (ch === '\x5C') {
       const rest = pat.slice(i);
       const numBackref = rest.match(/^\\([1-9]\d*)/);
       const namedBackref = rest.match(/^\\k<[^>]+>/);
+      const uniProp = rest.match(/^\\[pP]\{[^}]+\}/);
       if (numBackref) {
         stack[stack.length - 1].hasBackref = true;
         lastToken = { type: 'atom', atomText: numBackref[0], isBackref: true };
@@ -956,6 +1301,11 @@ function isCatastrophicRegex(pat) {
         stack[stack.length - 1].hasBackref = true;
         lastToken = { type: 'atom', atomText: namedBackref[0], isBackref: true };
         i += namedBackref[0].length;
+        continue;
+      }
+      if (uniProp) {
+        lastToken = { type: 'atom', atomText: uniProp[0], isBackref: false };
+        i += uniProp[0].length;
         continue;
       }
       const escaped = pat.slice(i, i + 2);
@@ -971,7 +1321,8 @@ function isCatastrophicRegex(pat) {
       continue;
     }
     if (ch === '(') {
-      stack.push({ hasQuantifier: false, hasAlternation: false, hasBackref: false, lastVarAtom: null, varStreak: 0, varChain: [], startIdx: i });
+      if (stack.length > 8) return true;
+      stack.push(makeFrame(i));
       lastToken = null;
       i++;
       if (pat[i] === '?') {
@@ -990,14 +1341,16 @@ function isCatastrophicRegex(pat) {
       if (stack.length > 1) {
         const closed = stack.pop();
         const top = stack[stack.length - 1];
-        if (closed.hasQuantifier) top.hasQuantifier = true;
+        if (closed.hasVarMultiQuantifier) top.hasVarMultiQuantifier = true;
+        if (closed.hasVarQuantifier) top.hasVarQuantifier = true;
         if (closed.hasAlternation) top.hasAlternation = true;
         if (closed.hasBackref) top.hasBackref = true;
-        lastToken = {
-          type: 'group',
-          ...closed,
-          atomText: typeof closed.startIdx === 'number' ? pat.slice(closed.startIdx, i + 1) : null
-        };
+        if (closed.hasOverlappingVarAtoms) top.hasOverlappingVarAtoms = true;
+        const closedHasMandatory = !closed.anyBranchEmpty && closed.branchHasMandatoryAtom;
+        lastToken = Object.assign({ type: 'group' }, closed, {
+          hasMandatoryAtom: closedHasMandatory,
+          atomText: typeof closed.startIdx === 'number' && closed.startIdx >= 0 ? pat.slice(closed.startIdx, i + 1) : null
+        });
       } else {
         lastToken = null;
       }
@@ -1007,13 +1360,31 @@ function isCatastrophicRegex(pat) {
     if (ch === '|') {
       const top = stack[stack.length - 1];
       top.hasAlternation = true;
-      flushUnquantified();
+      if (!top.branchHasMandatoryAtom) top.anyBranchEmpty = true;
+      top.branchHasMandatoryAtom = false;
+      top.lastVarAtom = null;
+      top.varStreak = 0;
+      top.varChain = [];
+      top.optVarChain = [];
+      top.innerRepeatGroupStreak = 0;
+      top._lastWasUnboundedMulti = false;
+      lastToken = null;
+      i++;
+      continue;
+    }
+    if (ch === '^' || ch === '$') {
       lastToken = null;
       i++;
       continue;
     }
     lastToken = { type: 'atom', atomText: ch };
     i++;
+  }
+
+  if (lastToken && lastToken.type === 'group' && lastToken.hasVarMultiQuantifier) {
+    const top = stack[stack.length - 1];
+    top.innerRepeatGroupStreak = (top.innerRepeatGroupStreak || 0) + 1;
+    if (top.innerRepeatGroupStreak >= 3) return true;
   }
 
   try {
@@ -1035,34 +1406,79 @@ function sanitizeCustomRuleLabel(rawLabel) {
 }
 
 function resolveConfigPath(cwd = process.cwd(), env = process.env) {
-  const localPath = path.resolve(cwd, 'privacyscrubber.json');
-  try {
-    if (fs.existsSync(localPath)) return localPath;
-  } catch (_) {}
+  const resolvedCwd = cwd ? path.resolve(cwd) : process.cwd();
   const home = resolveHomeDir(env);
-  return home ? path.resolve(home, 'privacyscrubber.json') : localPath;
+  const pathCacheKey = `path:${resolvedCwd}\0${home}`;
+  const now = Date.now();
+  const cachedPath = _configJsonCache.get(pathCacheKey);
+  if (cachedPath && now < cachedPath.expiresAt) {
+    return cachedPath.resolvedPath;
+  }
+  const localPath = path.resolve(resolvedCwd, 'privacyscrubber.json');
+  let localExists = false;
+  try {
+    fs.lstatSync(localPath);
+    localExists = true;
+  } catch (_) {}
+  if (localExists) {
+    _configJsonCache.set(pathCacheKey, { resolvedPath: localPath, missing: false, expiresAt: now + CONFIG_CACHE_TTL_MS });
+    return localPath;
+  }
+  const fallbackPath = home ? path.resolve(home, 'privacyscrubber.json') : localPath;
+  let fallbackExists = false;
+  if (fallbackPath !== localPath) {
+    try {
+      fs.lstatSync(fallbackPath);
+      fallbackExists = true;
+    } catch (_) {}
+  }
+  _configJsonCache.set(pathCacheKey, {
+    resolvedPath: fallbackPath,
+    missing: !fallbackExists,
+    expiresAt: now + CONFIG_CACHE_TTL_MS
+  });
+  return fallbackPath;
 }
 
-function loadCustomRulesFromDisk({ license, configPath, logFn } = {}) {
-  const log = typeof logFn === 'function' ? logFn : () => {};
-  const targetPath = configPath || resolveConfigPath();
-  if (!targetPath) return [];
+function readValidatedConfigJson({ configPath, cwd, env, logFn } = {}) {
+  const log = typeof logFn === 'function' ? logFn : null;
+  const targetPath = configPath
+    ? path.resolve(configPath)
+    : resolveConfigPath(cwd || process.cwd(), env || process.env);
+  if (!targetPath) return null;
+
+  const cacheKey = `cfg:${targetPath}`;
+  const now = Date.now();
+  const cached = _configJsonCache.get(cacheKey);
+  if (cached && now < cached.expiresAt) {
+    if (log && cached.warningMsg) log(cached.warningMsg);
+    return cached.config;
+  }
 
   let st;
   try {
     st = fs.lstatSync(targetPath);
   } catch (err) {
-    if (err && err.code === 'ENOENT') return [];
-    log(`Security policy warning: cannot inspect privacyscrubber.json (${err.message}).\n`);
-    return [];
+    if (err && err.code === 'ENOENT') {
+      _configJsonCache.set(cacheKey, { config: null, missing: true, warningMsg: null, expiresAt: now + CONFIG_CACHE_TTL_MS });
+      return null;
+    }
+    const warn = `Security policy warning: cannot inspect privacyscrubber.json (${err.message}).\n`;
+    if (log) log(warn);
+    _configJsonCache.set(cacheKey, { config: null, missing: false, warningMsg: warn, expiresAt: now + CONFIG_CACHE_TTL_MS });
+    return null;
   }
   if (st.isSymbolicLink() || !st.isFile()) {
-    log(`Security policy violation: ignoring privacyscrubber.json because target is a symlink or non-regular file.\n`);
-    return [];
+    const warn = `Security policy violation: ignoring privacyscrubber.json because target is a symlink or non-regular file.\n`;
+    if (log) log(warn);
+    _configJsonCache.set(cacheKey, { config: null, missing: false, warningMsg: warn, expiresAt: now + CONFIG_CACHE_TTL_MS });
+    return null;
   }
   if (st.size > 1024 * 1024) {
-    log(`Security policy violation: ignoring privacyscrubber.json because file size exceeds 1MB limit.\n`);
-    return [];
+    const warn = `Security policy violation: ignoring privacyscrubber.json because file size exceeds 1MB limit.\n`;
+    if (log) log(warn);
+    _configJsonCache.set(cacheKey, { config: null, missing: false, warningMsg: warn, expiresAt: now + CONFIG_CACHE_TTL_MS });
+    return null;
   }
 
   try {
@@ -1074,26 +1490,48 @@ function loadCustomRulesFromDisk({ license, configPath, logFn } = {}) {
     } finally {
       fs.closeSync(fd);
     }
-    const config = JSON.parse(rawJson);
-    const rules = Array.isArray(config?.customRules) ? config.customRules.slice(0, 500) : [];
-    if (rules.length > 0) {
-      if (license && license.isPro) {
-        return rules
-          .filter((r) => r && typeof r === 'object')
-          .map((r) => {
-            const pat = typeof r.pattern === 'string' ? r.pattern : (typeof r.regex === 'string' ? r.regex : '');
-            const safeLabel = sanitizeCustomRuleLabel(r.label || r.category || 'CUSTOM');
-            return { pattern: pat, label: safeLabel, regex: pat, category: safeLabel };
-          })
-          .filter((r) => r.pattern && !isCatastrophicRegex(r.pattern));
-      }
-      log(
-        `[PrivacyScrubber] Custom rules detected in privacyscrubber.json, but are ignored on the ${license && license.isEval ? 'EVAL' : 'Free'} tier (requires a paid license).\n` +
-        `${formatMcpUpsell({ tier: 'pro', medium: 'custom_rules' })}\n`
-      );
-    }
+    const parsed = JSON.parse(rawJson);
+    const config = (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+    _configJsonCache.set(cacheKey, { config, missing: false, warningMsg: null, expiresAt: now + CONFIG_CACHE_TTL_MS });
+    return config;
   } catch (e) {
-    log(`Error parsing privacyscrubber.json: ${e.message}\n`);
+    const warn = `Error parsing privacyscrubber.json: ${e.message}\n`;
+    if (log) log(warn);
+    _configJsonCache.set(cacheKey, { config: null, missing: false, warningMsg: warn, expiresAt: now + CONFIG_CACHE_TTL_MS });
+    return null;
+  }
+}
+
+function loadConfigExclusionsFromDisk({ configPath, logFn } = {}) {
+  const config = readValidatedConfigJson({ configPath, logFn });
+  if (!config || !Array.isArray(config.exclusions)) return [];
+  return config.exclusions
+    .filter((item) => typeof item === 'string' && item.trim().length > 0)
+    .map((item) => item.trim())
+    .slice(0, 500);
+}
+
+function loadCustomRulesFromDisk({ license, configPath, logFn } = {}) {
+  const log = typeof logFn === 'function' ? logFn : () => {};
+  const config = readValidatedConfigJson({ configPath, logFn: log });
+  if (!config) return [];
+
+  const rules = Array.isArray(config.customRules) ? config.customRules.slice(0, 500) : [];
+  if (rules.length > 0) {
+    if (license && license.isPro) {
+      return rules
+        .filter((r) => r && typeof r === 'object')
+        .map((r) => {
+          const pat = typeof r.pattern === 'string' ? r.pattern : (typeof r.regex === 'string' ? r.regex : '');
+          const safeLabel = sanitizeCustomRuleLabel(r.label || r.category || 'CUSTOM');
+          return { pattern: pat, label: safeLabel, regex: pat, category: safeLabel };
+        })
+        .filter((r) => r.pattern && !isCatastrophicRegex(r.pattern));
+    }
+    log(
+      `[PrivacyScrubber] Custom rules detected in privacyscrubber.json, but are ignored on the ${license && license.isEval ? 'EVAL' : 'Free'} tier (requires a paid license).\n` +
+      `${formatMcpUpsell({ tier: 'pro', medium: 'custom_rules' })}\n`
+    );
   }
   return [];
 }
@@ -1155,419 +1593,6 @@ function decodeEmlOrRtfContent(rawContent, ext) {
       .replace(/[ \t]+/g, ' ');
   }
   return content;
-}
-
-// ── Shared Streaming Token Replacer & Sliding-Window Detokenizer ─────────────
-
-const STREAM_LABEL_ALIASES_FALLBACK = {
-  NAME: ['NAME', 'NAMES', 'USERNAME', 'USER_NAME', 'USER', 'USERS', 'CLIENTNAME', 'CLIENT_NAME', 'CANDIDATE_NAME', 'FULL_NAME', 'FIRSTNAME', 'FIRST_NAME', 'LASTNAME', 'LAST_NAME', 'SURNAME', 'PATIENT', 'PACIENTE', 'DOUTOR', 'MEDICO', 'PRENOM', 'NOMBRE', 'NOMBRES', 'USUARIO', 'CLIENTE', 'NOM', 'NOMS', 'UTILISATEUR', 'NAMEN', 'BENUTZER', 'KUNDE', 'NOME', 'NOMES', 'SOBRENOME', 'COGNOME', 'UTENTE', 'NAAM', 'GEBRUIKER', 'KLANT'],
-  EMAIL: ['EMAIL', 'EMAILS', 'EMAILADDR', 'EMAIL_ADDR', 'EMAILADDRESS', 'EMAIL_ADDRESS', 'EMAIL_ADR', 'MAIL', 'MAILS', 'E-MAIL', 'E_MAIL', 'CORREO', 'COURRIEL', 'CORREO_ELECTRONICO', 'CORREIO', 'MEL'],
-  PHONE: ['PHONE', 'PHONES', 'PHONENUM', 'PHONE_NUM', 'PHONENUMBER', 'PHONE_NUMBER', 'TEL', 'TELS', 'TELEPHONE', 'TELEPHONES', 'TELEFONE', 'CELULAR', 'MOBILE', 'CELL', 'MOVIL', 'PORTABLE', 'HANDY', 'TELEFONI', 'CELLULARE'],
-  ID: ['ID', 'IDS', 'IDNUM', 'ID_NUM', 'IDNUMBER', 'ID_NUMBER', 'IDENTIFIER', 'IDENTIFIERS', 'ARN', 'ARNS', 'PASSPORT', 'SSN', 'EIN', 'TAXID', 'TAX_ID', 'CPF', 'CNPJ', 'RG', 'CRM', 'LICENSE', 'LICENSE_PLATE', 'DEMOGRAPHIC', 'DEMOGRAPHICS', 'NUMERO', 'IDENTIFICADOR', 'PASAPORTE', 'IDENTIFIANT', 'PASSEPORT', 'IDENTIFIKATOR', 'PASS', 'IDENTIFICATORE', 'PASSAPORTO', 'PASSAPORTE'],
-  FINANCIAL: ['FINANCIAL', 'FINANCIALS', 'MONEY', 'AMOUNT', 'PRICE', 'COST', 'CARD', 'CREDITCARD', 'DEBITCARD', 'ACCOUNT', 'IBAN', 'BIC', 'VALOR', 'CONTA', 'CARTAO', 'DINERO', 'CANTIDAD', 'TARJETA', 'CUENTA', 'ARGENT', 'MONTANT', 'COMPTE', 'GELD', 'BETRAG', 'KONTO'],
-  ADDRESS: ['ADDRESS', 'ADDRESSES', 'STREET', 'STREET_ADDRESS', 'CITY', 'STATE', 'ZIP', 'ZIPCODE', 'ZIP_CODE', 'CEP', 'COUNTRY', 'LOCATION', 'ENDERECO', 'RUA', 'CIDADE', 'DIRECCION', 'DIRECCIONES', 'CALLE', 'CIUDAD', 'PAIS', 'ADRESSE', 'ADRESSES', 'RUE', 'VILLE', 'STRASSE', 'STADT', 'LAND'],
-  DATE: ['DATE', 'DATES', 'BIRTHDAY', 'DOB', 'DATA', 'DATAS', 'NASCIMENTO', 'DATA_NASCIMENTO', 'FECHA', 'FECHAS', 'CUMPLEANOS', 'ANNIVERSAIRE', 'DATUM', 'DATEN', 'GEBURTSTAG'],
-  PHI: ['PHI', 'MRN', 'NHS', 'CNS', 'SUS', 'PRONTUARIO', 'HEALTH', 'MEDICAL', 'PATIENT', 'PACIENTE'],
-  SECRET: ['SECRET', 'SECRETS', 'KEY', 'KEYS', 'TOKEN', 'TOKENS', 'PASSWORD', 'PASSWORDS', 'AUTH', 'APIKEY', 'API_KEY', 'SENHA', 'SEGREDO', 'CHAVE', 'CLAVE', 'CONTRASENA', 'CLE', 'MOT_DE_PASSE', 'SCHLUESSEL', 'PASSWORT'],
-  CUSTOM: ['CUSTOM', 'CUSTOMS', 'RULE', 'RULES']
-};
-
-let _registeredPiiEngineGetter = null;
-function setPiiEngineGetter(fn) {
-  _registeredPiiEngineGetter = typeof fn === 'function' ? fn : null;
-}
-
-function escapeRegex(str) {
-  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function getStreamLabelAliases(label) {
-  const upper = String(label || '').toUpperCase();
-  const seen = new Set();
-  const addAlias = (a) => {
-    if (typeof a === 'string') {
-      const cleaned = a.trim();
-      if (cleaned) seen.add(cleaned);
-    }
-  };
-  addAlias(label);
-  addAlias(upper);
-  if (_registeredPiiEngineGetter) {
-    try {
-      const eng = _registeredPiiEngineGetter();
-      if (eng && typeof eng.getLabelAliases === 'function') {
-        const list = eng.getLabelAliases(label);
-        if (Array.isArray(list)) list.forEach(addAlias);
-      }
-    } catch (_) {}
-  }
-  if (STREAM_LABEL_ALIASES_FALLBACK[upper]) {
-    STREAM_LABEL_ALIASES_FALLBACK[upper].forEach(addAlias);
-  }
-  return Array.from(seen);
-}
-
-function buildStreamReplacer(tokenMap = {}, options = {}) {
-  if (!tokenMap || typeof tokenMap !== 'object' || Object.keys(tokenMap).length === 0) {
-    return (text) => text || '';
-  }
-
-  const onTokenRestored = typeof options?.onTokenRestored === 'function' ? options.onTokenRestored : null;
-  const lookup = new Map();
-  const patterns = [];
-  const sortedKeys = Object.keys(tokenMap).sort((a, b) => b.length - a.length);
-
-  for (const k of sortedKeys) {
-    const val = tokenMap[k];
-    const inner = k.replace(/^(?:\[|<|\{\{?|__|\u3010|\uFF3B|\u3014|\u300C|\u300E)|(?:\]|>|\}\}?|__|\u3011|\uFF3D|\u3015|\u300D|\u300F)$/g, '');
-    const match = inner.match(/^([A-Za-z_0-9]+?)[-_ ]?(\d+)$/);
-
-    if (match) {
-      const baseLabel = match[1];
-      const idx = match[2];
-      const normIdx = parseInt(idx, 10);
-      const aliases = getStreamLabelAliases(baseLabel);
-      const regexLabelVariants = aliases
-        .slice()
-        .sort((a, b) => b.length - a.length)
-        .map((a) => escapeRegex(a).replace(/[_-]/g, '\\\\?[_-]'));
-      const labelAlt = regexLabelVariants.length > 1 ? '(?:' + regexLabelVariants.join('|') + ')' : regexLabelVariants[0];
-      const corePat = '[*`_~\\s]*' + labelAlt + '[*`_~]*[-_\\\\\\s]*0*' + idx + '[*`_~.,;:!?\\s]*';
-      const patternStr = '(?:(?:\\[|\\\\u005[Bb]|%5[Bb]|&(?:amp;)?#0*91;|&(?:amp;)?#[xX]0*5[Bb];|&(?:amp;)?(?:lbrack|lsqb);|\u3010|\uFF3B|\u3014|\u300C|\u300E)' + corePat + '(?:\\]|\\\\u005[Dd]|%5[Dd]|&(?:amp;)?#0*93;|&(?:amp;)?#[xX]0*5[Dd];|&(?:amp;)?(?:rbrack|rsqb);|\u3011|\uFF3D|\u3015|\u300D|\u300F)|<' + corePat + '>|\\{\\{' + corePat + '\\}\\}|\\{' + corePat + '\\}|__' + corePat + '__|\\b' + labelAlt + '[-_\\s]+0*' + idx + '\\b)';
-      patterns.push(patternStr);
-
-      const normKey = (baseLabel + '_' + normIdx).toUpperCase();
-      lookup.set(normKey, val);
-      lookup.set(k, val);
-      lookup.set(k.toUpperCase(), val);
-    } else {
-      const safe = escapeRegex(k);
-      patterns.push(safe);
-      lookup.set(k, val);
-      lookup.set(k.toUpperCase(), val);
-    }
-  }
-
-  for (const k of sortedKeys) {
-    const val = tokenMap[k];
-    const inner = k.replace(/^(?:\[|<|\{\{?|__|\u3010|\uFF3B|\u3014|\u300C|\u300E)|(?:\]|>|\}\}?|__|\u3011|\uFF3D|\u3015|\u300D|\u300F)$/g, '');
-    const match = inner.match(/^([A-Za-z_0-9]+?)[-_ ]?(\d+)$/);
-    if (!match) continue;
-    const baseLabel = match[1];
-    const normIdx = parseInt(match[2], 10);
-    const aliases = getStreamLabelAliases(baseLabel);
-    for (const alias of aliases) {
-      const aliasUpper = alias.toUpperCase();
-      const aliasNormKey = aliasUpper + '_' + normIdx;
-      if (!lookup.has(aliasNormKey)) lookup.set(aliasNormKey, val);
-      const normalizedSep = aliasUpper.replace(/[\s-]+/g, '_') + '_' + normIdx;
-      if (!lookup.has(normalizedSep)) lookup.set(normalizedSep, val);
-    }
-  }
-
-  const unifiedRegex = new RegExp('(?:' + patterns.join('|') + ')(\'s|\u2019s|s)?', 'gi');
-
-  return function replaceTokens(text) {
-    if (!text) return '';
-    unifiedRegex.lastIndex = 0;
-    return text.replace(unifiedRegex, (match, suffix) => {
-      const coreMatch = suffix ? match.slice(0, match.length - suffix.length) : match;
-      const hasOuterDelimiter = /^(?:\[|\\u005[Bb]|%5[Bb]|&(?:amp;)?#0*91;|&(?:amp;)?#[xX]0*5[Bb];|&(?:amp;)?(?:lbrack|lsqb);|\u3010|\uFF3B|\u3014|\u300C|\u300E|<|\{\{?|__)/i.test(coreMatch);
-      if (!hasOuterDelimiter && /[a-z\u0430-\u044f\u0451]/.test(coreMatch)) {
-        return match;
-      }
-      let restored = null;
-      if (lookup.has(coreMatch)) {
-        restored = lookup.get(coreMatch);
-      } else if (lookup.has(coreMatch.toUpperCase())) {
-        restored = lookup.get(coreMatch.toUpperCase());
-      } else {
-        const inner = coreMatch
-          .replace(/^(?:\[|\\u005[Bb]|%5[Bb]|&(?:amp;)?#0*91;|&(?:amp;)?#[xX]0*5[Bb];|&(?:amp;)?(?:lbrack|lsqb);|\u3010|\uFF3B|\u3014|\u300C|\u300E|<|\{\{?|__)|(?:\]|\\u005[Dd]|%5[Dd]|&(?:amp;)?#0*93;|&(?:amp;)?#[xX]0*5[Dd];|&(?:amp;)?(?:rbrack|rsqb);|\u3011|\uFF3D|\u3015|\u300D|\u300F|>|\}\}?|__)$/gi, '')
-          .replace(/[*`~]+/g, '')
-          .replace(/^[_\s]+|[.,;:!?_\s]+$/g, '')
-          .trim();
-        const m = inner.match(/^([A-Za-z_0-9\u00C0-\u024F\u0400-\u04FF\u0590-\u05FF -]+?)[-_\\\s]*(\d+)$/);
-        if (m) {
-          const cleanLabel = m[1].replace(/\\([_-])/g, '$1').replace(/[\s-]+/g, '_').trim();
-          const normKey = (cleanLabel + '_' + parseInt(m[2], 10)).toUpperCase();
-          if (lookup.has(normKey)) {
-            restored = lookup.get(normKey);
-          } else {
-            const rawUpper = (m[1].replace(/\\([_-])/g, '$1').trim() + '_' + parseInt(m[2], 10)).toUpperCase();
-            if (lookup.has(rawUpper)) restored = lookup.get(rawUpper);
-          }
-        }
-      }
-
-      if (restored !== null) {
-        if (onTokenRestored) {
-          try { onTokenRestored({ token: match, originalValue: restored }); } catch (_) {}
-        }
-        const suffixOut = suffix ? (suffix === '\u2019s' ? "'s" : suffix) : '';
-        return restored + suffixOut;
-      }
-
-      if (lookup.has(match)) {
-        restored = lookup.get(match);
-        if (onTokenRestored) {
-          try { onTokenRestored({ token: match, originalValue: restored }); } catch (_) {}
-        }
-        return restored;
-      }
-
-      return match;
-    });
-  };
-}
-
-function computeTokenMapSignature(map) {
-  if (!map || typeof map !== 'object') return '0:';
-  const keys = Object.keys(map);
-  let sig = keys.length + ':';
-  for (let i = 0; i < keys.length; i++) {
-    const k = keys[i];
-    sig += k + '\0' + String(map[k] ?? '') + '\x01';
-  }
-  return sig;
-}
-
-function collectBareTokenPrefixes(tokenMap) {
-  const fullPrefixes = new Set();
-  const keys = Object.keys(tokenMap || {});
-  for (const k of keys) {
-    const inner = k.replace(/^(?:\[|<|\{\{?|__|\u3010|\uFF3B|\u3014|\u300C|\u300E)|(?:\]|>|\}\}?|__|\u3011|\uFF3D|\u3015|\u300D|\u300F)$/g, '');
-    const m = inner.match(/^([A-Za-z_0-9]+?)[-_ ]?(\d+)$/);
-    if (!m) continue;
-    const baseLabel = m[1];
-    const idxStr = String(parseInt(m[2], 10));
-    const aliases = getStreamLabelAliases(baseLabel);
-    for (const alias of aliases) {
-      const upper = alias.toUpperCase();
-      if (!/^[A-Z][A-Z0-9_-]*$/.test(upper)) continue;
-      fullPrefixes.add(`${upper}_${idxStr}`);
-      fullPrefixes.add(`${upper}-${idxStr}`);
-      fullPrefixes.add(`${upper}_${m[2]}`);
-      fullPrefixes.add(`${upper}-${m[2]}`);
-    }
-  }
-  return Array.from(fullPrefixes);
-}
-
-class StreamingDetokenizer {
-  constructor(tokenMap = {}, options = {}) {
-    this.tokenMap = tokenMap && typeof tokenMap === 'object' ? tokenMap : {};
-    this.options = options || {};
-    this.replacer = buildStreamReplacer(this.tokenMap, this.options);
-    this.pendingBuffer = '';
-    this.hasTokens = Object.keys(this.tokenMap).length > 0;
-    this._lastTokenCount = Object.keys(this.tokenMap).length;
-    this._lastMapSig = computeTokenMapSignature(this.tokenMap);
-    this._bareTargets = collectBareTokenPrefixes(this.tokenMap);
-    this.decoder = new TextDecoder('utf-8', { fatal: false });
-  }
-
-  get buffer() {
-    return this.pendingBuffer;
-  }
-
-  set buffer(val) {
-    this.pendingBuffer = typeof val === 'string' ? val : '';
-  }
-
-  updateTokenMap(newMap) {
-    if (newMap && typeof newMap === 'object') {
-      this.tokenMap = newMap;
-      this.replacer = buildStreamReplacer(this.tokenMap, this.options);
-      this.hasTokens = Object.keys(this.tokenMap).length > 0;
-      this._lastTokenCount = Object.keys(this.tokenMap).length;
-      this._lastMapSig = computeTokenMapSignature(this.tokenMap);
-      this._bareTargets = collectBareTokenPrefixes(this.tokenMap);
-    }
-  }
-
-  reset() {
-    this.pendingBuffer = '';
-  }
-
-  _matchBareTokenHoldback(tail) {
-    if (!this._bareTargets || this._bareTargets.length === 0) return -1;
-    const bm = tail.match(/(?:^|[^A-Za-z0-9_])([A-Z][A-Z0-9_-]{1,40})$/);
-    if (!bm) return -1;
-    const candUpper = bm[1].toUpperCase();
-    for (const target of this._bareTargets) {
-      if (target.startsWith(candUpper) && candUpper.length < target.length) {
-        return bm.index + (bm[0].length - bm[1].length);
-      }
-    }
-    return -1;
-  }
-
-  feed(chunk) {
-    if (chunk === undefined || chunk === null) return '';
-    let text = '';
-    if (typeof chunk === 'string') {
-      text = chunk;
-    } else if (chunk instanceof Uint8Array || (typeof Buffer !== 'undefined' && Buffer.isBuffer(chunk))) {
-      text = this.decoder.decode(chunk, { stream: true });
-    } else {
-      text = String(chunk);
-    }
-    if (!text) return '';
-
-    const currentSig = computeTokenMapSignature(this.tokenMap);
-    if (currentSig !== this._lastMapSig) {
-      this.replacer = buildStreamReplacer(this.tokenMap, this.options);
-      const currentTokenCount = Object.keys(this.tokenMap).length;
-      this.hasTokens = currentTokenCount > 0;
-      this._lastTokenCount = currentTokenCount;
-      this._lastMapSig = currentSig;
-      this._bareTargets = collectBareTokenPrefixes(this.tokenMap);
-    }
-
-    if (!this.hasTokens) return text;
-    this.pendingBuffer += text;
-
-    const tailLen = 160;
-    const tailRegex = /(?:\{\{[A-Za-z0-9_\-\u0410-\u044F\u0401\u0451 *`~.\\]{0,128}\}|(?:\[|【|［|〔|「|『|<|\{\{?|__|%5[Bb]|\\u005[Bb]|&(?:amp;)?(?:#0*91;|#[xX]0*5[Bb];|lbrack;|lsqb;))[A-Za-z0-9_\-\u0410-\u044F\u0401\u0451 *`~.\\]{0,128}(?:%5?|&(?:a(?:m(?:p(?:;)?)?)?)?(?:#(?:0*9?3?|[xX]0*5?[Dd]?)?|r(?:b(?:r(?:a(?:c(?:k)?)?)?)?|s(?:q(?:b)?)?)?)?)?|%[0-9A-Fa-f]?|\\(?:u(?:0(?:0(?:5)?)?)?)?|&(?:a(?:m(?:p(?:;)?)?)?)?(?:#(?:0*9?1?|[xX]0*5?)?|l(?:b(?:r(?:a(?:c(?:k)?)?)?)?|s(?:q(?:b)?)?)?)?|_)$/;
-    let emitted = '';
-    while (this.pendingBuffer) {
-      const tail = this.pendingBuffer.length > tailLen ? this.pendingBuffer.slice(-tailLen) : this.pendingBuffer;
-      const offset = this.pendingBuffer.length > tailLen ? this.pendingBuffer.length - tailLen : 0;
-      const m = tail.match(tailRegex);
-      if (!m) {
-        const bareIdx = this._matchBareTokenHoldback(tail);
-        if (bareIdx !== -1) {
-          const splitIdx = offset + bareIdx;
-          const safeToEmit = this.pendingBuffer.slice(0, splitIdx);
-          this.pendingBuffer = this.pendingBuffer.slice(splitIdx);
-          return emitted + (safeToEmit ? this.replacer(safeToEmit) : '');
-        }
-        emitted += this.replacer(this.pendingBuffer);
-        this.pendingBuffer = '';
-        return emitted;
-      }
-      const candidate = m[0];
-      let closeLen = -1;
-      let isDoubleUnderscoreClose = false;
-      if (candidate.startsWith('__')) {
-        const uClose = candidate.indexOf('__', 2);
-        if (uClose !== -1) {
-          closeLen = uClose + 2;
-          isDoubleUnderscoreClose = true;
-        }
-      } else if (candidate.startsWith('{{')) {
-        const cClose = candidate.indexOf('}}', 2);
-        if (cClose !== -1) closeLen = cClose + 2;
-      } else if (candidate.startsWith('{')) {
-        const cClose = candidate.indexOf('}', 1);
-        if (cClose !== -1) closeLen = cClose + 1;
-      } else if (candidate.startsWith('\\u005b') || candidate.startsWith('\\u005B')) {
-        const uniMatch = candidate.match(/\\u005[Dd]/);
-        if (uniMatch) closeLen = uniMatch.index + 6;
-      } else if (candidate.startsWith('%5b') || candidate.startsWith('%5B')) {
-        const pctMatch = candidate.match(/%5[Dd]/);
-        if (pctMatch) closeLen = pctMatch.index + 3;
-      } else if (candidate.startsWith('&')) {
-        const entCloseMatch = candidate.slice(1).match(/&(?:amp;)?(?:#0*93;|#[xX]0*5[Dd];|rbrack;|rsqb;)/);
-        if (entCloseMatch) closeLen = 1 + entCloseMatch.index + entCloseMatch[0].length;
-      } else {
-        const stdClose = candidate.slice(1).match(/[\]>\u3011\uFF3D\u3015\u300D\u300F]/);
-        if (stdClose) closeLen = 1 + stdClose.index + 1;
-      }
-
-      if (closeLen !== -1) {
-        const closedToken = candidate.slice(0, closeLen);
-        if (this.replacer(closedToken) !== closedToken) {
-          const splitAfterToken = offset + m.index + closeLen;
-          emitted += this.replacer(this.pendingBuffer.slice(0, splitAfterToken));
-          this.pendingBuffer = this.pendingBuffer.slice(splitAfterToken);
-          continue;
-        }
-        if (isDoubleUnderscoreClose && closeLen > 4 && !/\s/.test(candidate[closeLen - 3]) && (closeLen === candidate.length || /[\s.,;:!?)]/.test(candidate[closeLen]))) {
-          const splitAfterBold = offset + m.index + closeLen;
-          emitted += this.replacer(this.pendingBuffer.slice(0, splitAfterBold));
-          this.pendingBuffer = this.pendingBuffer.slice(splitAfterBold);
-          continue;
-        }
-        let openPrefixLen = 1;
-        if (candidate.startsWith('__') || candidate.startsWith('{{')) {
-          openPrefixLen = 2;
-        } else if (candidate.startsWith('\\u005b') || candidate.startsWith('\\u005B')) {
-          openPrefixLen = 6;
-        } else if (candidate.startsWith('%5b') || candidate.startsWith('%5B')) {
-          openPrefixLen = 3;
-        } else if (candidate.startsWith('&')) {
-          const om = candidate.match(/^&(?:amp;)?(?:#0*91;|#[xX]0*5[Bb];|lbrack;|lsqb;)/);
-          if (om) openPrefixLen = om[0].length;
-        }
-        const advancePastPrefix = offset + m.index + openPrefixLen;
-        emitted += this.replacer(this.pendingBuffer.slice(0, advancePastPrefix));
-        this.pendingBuffer = this.pendingBuffer.slice(advancePastPrefix);
-        continue;
-      }
-      const splitIdx = offset + m.index;
-      const safeToEmit = this.pendingBuffer.slice(0, splitIdx);
-      this.pendingBuffer = this.pendingBuffer.slice(splitIdx);
-      return emitted + (safeToEmit ? this.replacer(safeToEmit) : '');
-    }
-    return emitted;
-  }
-
-  process(chunk) {
-    return this.feed(chunk);
-  }
-
-  flush() {
-    let text = '';
-    try {
-      text = this.decoder.decode(new Uint8Array(), { stream: false });
-    } catch (_) {}
-    if (text) this.pendingBuffer += text;
-    if (!this.pendingBuffer) return '';
-    const remaining = this.pendingBuffer;
-    this.pendingBuffer = '';
-    return this.replacer(remaining);
-  }
-
-  toNodeTransform() {
-    const self = this;
-    const transformStream = new Transform({
-      transform(chunk, _encoding, callback) {
-        try {
-          const out = self.feed(chunk);
-          if (out) this.push(out);
-          callback();
-        } catch (err) {
-          callback(err);
-        }
-      },
-      flush(callback) {
-        try {
-          const out = self.flush();
-          if (out) this.push(out);
-          callback();
-        } catch (err) {
-          callback(err);
-        }
-      },
-      destroy(err, callback) {
-        self.reset();
-        callback(err);
-      }
-    });
-    transformStream.detokenizer = self;
-    return transformStream;
-  }
-
-  async* wrapStream(asyncIterable) {
-    for await (const chunk of asyncIterable) {
-      const out = this.feed(chunk);
-      if (out) yield out;
-    }
-    const tail = this.flush();
-    if (tail) yield tail;
-  }
 }
 
 // ── PSR-2 Receipt Integrity (real SHA-256; parity with src/modules/receipt-integrity.js) ──
@@ -1650,7 +1675,10 @@ module.exports = {
   getCanonicalLicenseFilePath,
   getLicenseCandidateFiles,
   invalidateLicenseFileCache,
+  invalidateConfigJsonCache,
   readSecretFileCached,
+  getIdeMcpConfigTargets,
+  scanIdeMcpLicenseKeys,
   resolveConfiguredLicenseKey,
   writeRegularFileNoFollowSync,
   writeLicenseFileAtomic,
@@ -1673,8 +1701,6 @@ module.exports = {
   sanitizeCustomRuleLabel,
   resolveConfigPath,
   loadCustomRulesFromDisk,
-  decodeEmlOrRtfContent,
-  setPiiEngineGetter,
-  buildStreamReplacer,
-  StreamingDetokenizer
+  loadConfigExclusionsFromDisk,
+  decodeEmlOrRtfContent
 };

@@ -25,58 +25,63 @@ const __dirname = path.dirname(__filename);
 // Early check for --version or --help to avoid loading heavy dependencies
 const args = process.argv.slice(2);
 const cmdIndex = args.indexOf("--");
-
-if (args.includes("--version") || args.includes("-v")) {
-  const pkgPath = path.resolve(__dirname, './package.json');
-  let version = '2.5.8';
-  try { version = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version; } catch (_) {}
-  console.log(`ps-guard / pii-masking-run v${version} (PrivacyScrubber MCP)`);
-  process.exit(0);
-}
-
-const isDiffMode = args.includes("--diff");
-const isRulesMode = args.includes("--rules");
-const isHookMode = args.includes("--hook");
-const isWrapMode = args.includes("--wrap");
-const isJsonMode = args.includes("--json");
-const isRestoreMode = args.includes("--restore") || args.includes("--unscrub");
-let tokenMapInput = null;
-const tokenMapIdx = args.indexOf("--token-map");
-if (tokenMapIdx !== -1 && args[tokenMapIdx + 1]) {
-  tokenMapInput = args[tokenMapIdx + 1];
-}
-let hookPayloadArg = null;
-const payloadIdx = args.indexOf("--payload");
-if (payloadIdx !== -1 && args[payloadIdx + 1]) {
-  hookPayloadArg = args[payloadIdx + 1];
-}
+const preDashArgs = cmdIndex !== -1 ? args.slice(0, cmdIndex) : args;
+const isWrapFlag = preDashArgs.includes("--wrap");
 
 let wrapCommandArgs = [];
-if (isWrapMode) {
+let psArgs = preDashArgs;
+if (isWrapFlag) {
   if (cmdIndex !== -1 && args.slice(cmdIndex + 1).length > 0) {
     wrapCommandArgs = args.slice(cmdIndex + 1);
+    psArgs = args.slice(0, cmdIndex);
   } else {
     const wrapIdx = args.indexOf("--wrap");
     const afterWrap = args.slice(wrapIdx + 1);
     for (let i = 0; i < afterWrap.length; i++) {
       const a = afterWrap[i];
-      if ((a === "--profile" || a === "--key" || a === "--token-map") && afterWrap[i + 1]) {
+      if ((a === "--profile" || a === "--key" || a === "--token-map" || a === "--payload") && afterWrap[i + 1]) {
         i++;
         continue;
       }
-      if (a === "--quiet" || a === "-q" || a === "--verbose" || a === "--json") {
+      if (a === "--quiet" || a === "-q" || a === "--verbose" || a === "--json" || a === "--no-detect-secrets") {
         continue;
       }
       wrapCommandArgs = afterWrap.slice(i);
+      psArgs = args.slice(0, wrapIdx + 1 + i);
       break;
     }
   }
 }
 
+if (psArgs.includes("--version") || psArgs.includes("-v")) {
+  const pkgPath = path.resolve(__dirname, './package.json');
+  let version = '2.5.9';
+  try { version = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version; } catch (_) {}
+  console.log(`ps-guard / pii-masking-run v${version} (PrivacyScrubber MCP)`);
+  process.exit(0);
+}
+
+const isDiffMode = psArgs.includes("--diff");
+const isRulesMode = psArgs.includes("--rules");
+const isHookMode = psArgs.includes("--hook");
+const isWrapMode = psArgs.includes("--wrap");
+const isJsonMode = psArgs.includes("--json");
+const isRestoreMode = psArgs.includes("--restore") || psArgs.includes("--unscrub");
+let tokenMapInput = null;
+const tokenMapIdx = psArgs.indexOf("--token-map");
+if (tokenMapIdx !== -1 && psArgs[tokenMapIdx + 1]) {
+  tokenMapInput = psArgs[tokenMapIdx + 1];
+}
+let hookPayloadArg = null;
+const payloadIdx = psArgs.indexOf("--payload");
+if (payloadIdx !== -1 && psArgs[payloadIdx + 1]) {
+  hookPayloadArg = psArgs[payloadIdx + 1];
+}
+
 const hasCommand = (cmdIndex !== -1 && args.slice(cmdIndex + 1).length > 0) || wrapCommandArgs.length > 0;
 const hasStdin = !process.stdin.isTTY;
 
-if (args.includes("-h") || args.includes("--help") || (!hasCommand && !isDiffMode && !isRulesMode && !isHookMode && !isWrapMode && !isRestoreMode && !hasStdin)) {
+if (psArgs.includes("-h") || psArgs.includes("--help") || (!hasCommand && !isDiffMode && !isRulesMode && !isHookMode && !isWrapMode && !isRestoreMode && !hasStdin)) {
   console.log("PrivacyScrubber CLI & Agentic Guard (ps-guard) — Hide secrets & PII before AI sees them");
   console.log("\nUsage:");
   console.log("  npx -y -p @privacyscrubber/mcp-server ps-guard [options] -- <command> [args...]        Hide secrets in command output on your device");
@@ -89,6 +94,7 @@ if (args.includes("-h") || args.includes("--help") || (!hasCommand && !isDiffMod
   console.log("\nOptions:");
   console.log("  --wrap            Transparent local firewall proxy for any 3rd-party MCP server");
   console.log("  --profile <name>  Choose privacy profile (General, Dev, Medical, Legal, HR, etc.)");
+  console.log("  --no-detect-secrets  Disable automatic DevOps secret detection on non-Dev profiles");
   console.log("  --key <licKey>    PrivacyScrubber license key (PRO, TEAMS, SDK, or EVAL)");
   console.log("  --json            Return structured JSON (scrubbedText, tokenMap, count, telemetry)");
   console.log("  --restore         Restore real values using --token-map <file|json>");
@@ -125,7 +131,7 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'Slack Enterprise / Refresh Token', regex: /\bxoxe\.xox[baprs]-\d-[a-zA-Z0-9-]{10,}\b|\bxox[eapbrs]-[a-zA-Z0-9-]{10,}\b/g, label: 'API_TOKEN' },
     { name: 'Telegram Bot API Token', regex: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g, label: 'API_TOKEN' },
     { name: 'Age Encryption Secret Key', regex: /\bAGE-SECRET-KEY-1[A-Z0-9]{58}\b/g, label: 'SECRET' },
-    { name: 'Modern Cloud & AI Platform Key', regex: /\b(?:sbp_[a-fA-F0-9]{40}|dop_v1_[a-fA-F0-9]{64}|doo_v1_[a-fA-F0-9]{64}|dp\.(?:st|pt|ct|sa)\.[a-zA-Z0-9_-]{20,}|lin_api_[a-zA-Z0-9]{32,64}|ntn_[a-zA-Z0-9]{32,64}|secret_[a-zA-Z0-9]{32,64}|gsk_[a-zA-Z0-9]{32,64}|r8_[a-zA-Z0-9]{24,64}|tvly-[a-zA-Z0-9_-]{20,64}|fc-[a-fA-F0-9]{32}|dapi[a-fA-F0-9]{32}(?:-\d)?|re_[a-zA-Z0-9_]{20,64}|napi_[a-zA-Z0-9]{32,64}|[a-zA-Z0-9]{14}\.atlasv1\.[a-zA-Z0-9]{50,80}|pypi-[A-Za-z0-9_-]{16,128}|whsec_[A-Za-z0-9+/=_-]{24,128}|shpat_[a-fA-F0-9]{32}|shpss_[a-fA-F0-9]{32}|shpca_[a-fA-F0-9]{32}|shppa_[a-fA-F0-9]{32}|hvs\.[A-Za-z0-9_-]{24,128}|hvb\.[A-Za-z0-9_-]{24,128}|glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}|glc_[A-Za-z0-9+/=_-]{20,128}|pscale_tkn_[A-Za-z0-9_.-]{20,64}|pscale_pw_[A-Za-z0-9_.-]{20,64}|pat[A-Za-z0-9]{14}\.[a-fA-F0-9]{64}|pat-(?:na1|eu1)-[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}|sq0atp-[A-Za-z0-9_-]{22,64}|sq0csp-[A-Za-z0-9_-]{32,64}|NRAK-[A-Z0-9]{27}|v1\.0-[a-fA-F0-9]{24}-[a-fA-F0-9]{16,160}|ATATT3xFfGF0[A-Za-z0-9+/=_-]{24,128}|tskey-(?:auth|api|client)-[A-Za-z0-9_-]{20,96}|sntry[su]_[A-Za-z0-9+/=_-]{32,160}|(?:pk|sk)\.eyJ1[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{16,}|key-[a-f0-9]{32}|[a-fA-F0-9]{32}-us\d{1,2})\b/g, label: 'API_TOKEN' },
+    { name: 'Modern Cloud & AI Platform Key', regex: /\b(?:sbp_[a-fA-F0-9]{40}|sb_secret_[A-Za-z0-9_-]{20,64}|xai-[A-Za-z0-9]{24,128}|sk-or-v1-[A-Za-z0-9]{32,96}|vcp_[A-Za-z0-9_-]{20,96}|vck_[A-Za-z0-9_-]{20,96}|vci_[A-Za-z0-9_-]{20,96}|vca_[A-Za-z0-9_-]{20,96}|vcr_[A-Za-z0-9_-]{20,96}|cf(?:ut|at|ast|k)_[A-Za-z0-9_-]{24,128}|cf_[A-Za-z0-9_-]{30,128}|fn_[A-Za-z0-9_-]{24,128}|ddsat_[A-Za-z0-9_-]{24,96}|dop_v1_[a-fA-F0-9]{64}|doo_v1_[a-fA-F0-9]{64}|dp\.(?:st|pt|ct|sa)\.[a-zA-Z0-9_-]{20,}|lin_api_[a-zA-Z0-9]{32,64}|ntn_[a-zA-Z0-9]{32,64}|secret_[a-zA-Z0-9]{32,64}|gsk_[a-zA-Z0-9]{32,64}|r8_[a-zA-Z0-9]{24,64}|tvly-[a-zA-Z0-9_-]{20,64}|fc-[a-fA-F0-9]{32}|dapi[a-fA-F0-9]{32}(?:-\d)?|re_[a-zA-Z0-9_]{20,64}|napi_[a-zA-Z0-9]{32,64}|[a-zA-Z0-9]{14}\.atlasv1\.[a-zA-Z0-9]{50,80}|pypi-[A-Za-z0-9_-]{16,128}|whsec_[A-Za-z0-9+/=_-]{16,128}|shpat_[a-fA-F0-9]{32}|shpss_[a-fA-F0-9]{32}|shpca_[a-fA-F0-9]{32}|shppa_[a-fA-F0-9]{32}|hv[sbr]\.[A-Za-z0-9_-]{24,128}(?:\.[A-Za-z0-9_-]{2,32})?|glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}|glc_[A-Za-z0-9+/=_-]{20,128}|pscale_tkn_[A-Za-z0-9_.-]{20,64}|pscale_pw_[A-Za-z0-9_.-]{20,64}|pat[A-Za-z0-9]{14}\.[a-fA-F0-9]{64}|pat-(?:na1|eu1)-[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}|sq0atp-[A-Za-z0-9_-]{22,64}|sq0csp-[A-Za-z0-9_-]{32,64}|NRAK-[A-Z0-9]{27}|v1\.0-[a-fA-F0-9]{24}-[a-fA-F0-9]{16,160}|ATATT3xFfGF0[A-Za-z0-9+/=_-]{24,128}|tskey-(?:auth|api|client)-[A-Za-z0-9_-]{20,96}|sntry[su]_[A-Za-z0-9+/=_-]{32,160}|(?:pk|sk)\.eyJ1[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{16,}|key-[a-f0-9]{32}|[a-fA-F0-9]{32}-us\d{1,2})\b/g, label: 'API_TOKEN' },
     { name: 'Twilio Account SID / API Key', regex: /\b(?:AC|SK)[a-fA-F0-9]{32}\b/g, label: 'API_TOKEN' },
     { name: 'Bcrypt / Argon2 Password Hash', regex: /(?<![A-Za-z0-9])(?:\$2[aby]\$\d{2}\$[./A-Za-z0-9=]{20,60}|\$argon2(?:id|i|d)\$[^\s"']{15,120})/g, label: 'SECRET' },
     { name: 'JSON Web Token (JWT)', regex: /\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\b/g, label: 'JWT_TOKEN' },
@@ -139,10 +145,19 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'URL Query Parameter Secret', regex: /(?<=[?&](?:api_key|apikey|access_token|client_secret|auth_token|token|secret|password|private_key|refresh_token|code_verifier|id_token|client_assertion)=)[^\s"'\x26#)>]{8,}?(?=[.,;\]]*(?:[\s"'\x26#)>]|$))/gi, label: 'SECRET' },
     { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"',;)]+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"',;)]{6,}["']?)/gi, label: 'SECRET' },
     { name: 'HTTP API Key Header', regex: /\b(?:X-API-Key|X-Amz-Security-Token|X-Functions-Key|X-Shopify-Access-Token|X-Auth-Token|Api-Key)\s*:\s*["']?[A-Za-z0-9_.\-~+/=]{12,}["']?/gi, label: 'SECRET' },
-    { name: 'Docker Registry Auth / K8s Secret Base64', regex: /(?<=["']?(?:auth|identitytoken|registrytoken|\.dockerconfigjson)["']?\s*:\s*["'])[A-Za-z0-9+/=]{16,}(?=["'])/gi, label: 'SECRET' },
-    { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)[^\S\r\n]+)[a-zA-Z0-9_\-\.~+/=]{16,}(?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization[^\S\r\n]*:[^\S\r\n]*Basic[^\S\r\n]+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
+    { name: 'Docker Registry Auth / K8s Secret Base64', regex: /(?:(?<=["']?(?:auth|identitytoken|registrytoken|\.dockerconfigjson)["']?\s*:\s*["'])[A-Za-z0-9+/=]{16,}(?=["'])|(?<=\b(?:tls\.key|tls\.crt|ca\.crt|client-certificate-data|client-key-data)[^\S\r\n]*:[^\S\r\n]*["']?)[A-Za-z0-9+\/=]{16,})/gi, label: 'SECRET' },
+    { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)[^\S\r\n]+)[a-zA-Z0-9_\-\.~+/=]{15,}[a-zA-Z0-9_\-~+/=](?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization[^\S\r\n]*:[^\S\r\n]*Basic[^\S\r\n]+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
     { name: 'Database/API Secret', regex: /(?<![?&])\b(?!(?:TOKEN_TYPE|AUTH_MODE|KEY_ROTATION|PASSWORD_POLICY|SECRET_ENGINE)\b)(?:(?:DB|POSTGRES|REDIS|MYSQL|DATABASE)[-_]?(?:PASSWORD|PASS|SECRET|KEY|PWD|CREDENTIALS?|TOKEN|AUTH)|AWS[-_]?(?:SECRET_ACCESS_KEY|SECRET_KEY|SESSION_TOKEN|SECURITY_TOKEN)|API[-_]?(?:KEY|SECRET|TOKEN|PASS|PASSWORD|AUTH|CREDENTIALS?)|[A-Za-z0-9_]{0,32}(?:SECRET|PASSWORD|PASSWD|TOKEN)[A-Za-z0-9_]{0,32}|ENCRYPTION[-_]KEY|PRIMARY[-_]ACCESS[-_]KEY)["']?[^\S\r\n]*[:=][^\S\r\n]*["']?(?:Bearer[^\S\r\n]+)?(?!["'\s&;\r\n,}\]]|\[[A-Z][A-Z0-9_]{1,28}_\d+\]|true\b|false\b|null\b|undefined\b|none\b|bearer(?:$|\r|\n|["',;}]))([^\s"'&;\r\n,}\]]+?)(?=\.?(?:["'\s&;\r\n,}\]]|$))/gi, label: 'SECRET' }
 ];
+
+const TRUSTED_BUILTIN_RULE_SYM = Symbol.for('ps.trustedBuiltInRule');
+const PRECOMPILED_CLI_DEVOPS_RULES = DEVOPS_SECRETS_DETECTOR.map((rule) => ({
+  name: rule.name,
+  pattern: rule.regex.source,
+  regex: new RegExp(rule.regex.source, rule.regex.flags),
+  label: rule.label || 'SECRET',
+  [TRUSTED_BUILTIN_RULE_SYM]: true
+}));
 
 // Fast-path Mode 0: Deterministic IDE Lifecycle Hook (--hook) for Claude Code & Cursor v1.7+
 const MAX_CLI_STDIO_BYTES = 10 * 1024 * 1024;
@@ -228,9 +243,9 @@ if (isHookMode) {
   const findFirstDevOpsSecret = (text) => {
     if (!text || typeof text !== 'string') return null;
     const normalized = normalizeHookText(text);
-    for (const rule of DEVOPS_SECRETS_DETECTOR) {
-      const rx = new RegExp(rule.regex.source, rule.regex.flags);
-      if (rx.test(normalized)) return rule;
+    for (const rule of PRECOMPILED_CLI_DEVOPS_RULES) {
+      rule.regex.lastIndex = 0;
+      if (rule.regex.test(normalized)) return rule;
     }
     return null;
   };
@@ -636,7 +651,7 @@ if (isHookMode) {
   } else {
     evaluateHookPayload("{}");
   }
-}
+} else {
 
 // Import the production core engine
 const scrubberCorePath = path.resolve(__dirname, './scrubber-core.cjs');
@@ -668,11 +683,14 @@ const {
   FREE_TIER_DAILY_LIMIT,
   EVAL_TIER_DAILY_LIMIT,
   evaluateLicenseStatus,
+  getUsageFilePath,
+  readUsageStateFromDisk,
   incrementDailyUsage,
   formatMcpUpsell,
   cutAtWhitespaceBoundary,
   resolveConfigPath,
   loadCustomRulesFromDisk,
+  loadConfigExclusionsFromDisk,
   buildPsr2Receipt
 } = mcpShared;
 
@@ -738,6 +756,7 @@ let profile = "General";
 let explicitProfileRequested = false;
 let key = process.env.PRIVACYSCRUBBER_KEY || "";
 let rulesTargets = ["all"];
+const detectSecretsEnabled = !psArgs.includes("--no-detect-secrets");
 
 const optionsArgs = cmdIndex !== -1 ? args.slice(0, cmdIndex) : args;
 
@@ -778,6 +797,11 @@ if (startupLicense.allowedProfilesSet) {
 }
 
 const customRules = loadCustomRules();
+const configExclusions = loadConfigExclusionsFromDisk({
+  configPath: resolveConfigPath(process.cwd(), process.env),
+  logFn: (msg) => process.stderr.write(msg)
+});
+const effectiveConfigExclusions = configExclusions.length > 0 ? configExclusions : null;
 const localSessionMap = {};
 const MAX_WRAP_SESSION_TOKENS = 5000;
 let sessionWasTruncated = false;
@@ -797,6 +821,35 @@ function enforceDailyQuotaOnce() {
   return null;
 }
 
+function throwQuotaBlockError(quotaBlock) {
+  if (quotaBlock.tampered) {
+    throw new Error(`QUOTA_PERSISTENCE_ERROR: ${quotaBlock.reason || 'invalid usage file'}`);
+  }
+  const capLabel = quotaBlock.evalLimitExhausted
+    ? `EVAL_TIER_DAILY_LIMIT_EXCEEDED: Today: ${EVAL_TIER_DAILY_LIMIT}/${EVAL_TIER_DAILY_LIMIT} (EVAL, resets 00:00 UTC).`
+    : `FREE_TIER_DAILY_LIMIT_EXCEEDED: Today: ${FREE_TIER_DAILY_LIMIT}/${FREE_TIER_DAILY_LIMIT} (resets 00:00 UTC).`;
+  throw new Error(`${capLabel}\n${formatMcpUpsell({ tier: 'teams', medium: quotaBlock.evalLimitExhausted ? 'ps_guard_eval_limit' : 'ps_guard_daily_limit' })}`);
+}
+
+function precheckDailyQuotaState(license) {
+  if (!license || license.isPro) return null;
+  const today = new Date().toISOString().split('T')[0];
+  const state = readUsageStateFromDisk(getUsageFilePath(process.env), today, { checkWritable: false });
+  if (!state.ok) {
+    return { blocked: true, count: state.count, tampered: true, reason: state.reason };
+  }
+  if (license.isEval) {
+    if (state.evalCount >= EVAL_TIER_DAILY_LIMIT) {
+      return { blocked: true, count: state.evalCount, evalLimitExhausted: true };
+    }
+    return null;
+  }
+  if (state.count >= FREE_TIER_DAILY_LIMIT) {
+    return { blocked: true, count: state.count };
+  }
+  return null;
+}
+
 function performSanitization(text, { perCallQuota = false } = {}) {
   const license = checkLicenseStatus();
   const normalizedProfile = canonicalProfileSlug(profile);
@@ -805,22 +858,20 @@ function performSanitization(text, { perCallQuota = false } = {}) {
     throw new Error(`PROFILE_NOT_LICENSED: Profile '${profile}' is outside licensed scope.\n${formatMcpUpsell({ tier: 'teams', medium: 'ps_guard_profile_scope' })}`);
   }
 
-  const quotaBlock = perCallQuota
-    ? (() => {
-        const st = checkFreeTierLimit(license.isPro, license.isEval);
-        return st.blocked ? st : null;
-      })()
-    : enforceDailyQuotaOnce();
+  if (!isWrapMode) {
+    const quotaBlock = perCallQuota
+      ? (() => {
+          const st = checkFreeTierLimit(license.isPro, license.isEval);
+          return st.blocked ? st : null;
+        })()
+      : enforceDailyQuotaOnce();
 
-  if (quotaBlock) {
-    if (quotaBlock.tampered) {
-      throw new Error(`QUOTA_PERSISTENCE_ERROR: ${quotaBlock.reason || 'invalid usage file'}`);
+    if (quotaBlock) {
+      throwQuotaBlockError(quotaBlock);
     }
-    const capLabel = quotaBlock.evalLimitExhausted
-      ? `EVAL_TIER_DAILY_LIMIT_EXCEEDED: Today: ${EVAL_TIER_DAILY_LIMIT}/${EVAL_TIER_DAILY_LIMIT} (EVAL, resets 00:00 UTC).`
-      : `FREE_TIER_DAILY_LIMIT_EXCEEDED: Today: ${FREE_TIER_DAILY_LIMIT}/${FREE_TIER_DAILY_LIMIT} (resets 00:00 UTC).`;
-    throw new Error(`${capLabel}\n${formatMcpUpsell({ tier: 'teams', medium: quotaBlock.evalLimitExhausted ? 'ps_guard_eval_limit' : 'ps_guard_daily_limit' })}`);
   }
+
+  const preExhaustedBlock = isWrapMode && !cliQuotaCharged ? precheckDailyQuotaState(license) : null;
 
   const limit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
   let textToScrub = text;
@@ -828,6 +879,9 @@ function performSanitization(text, { perCallQuota = false } = {}) {
   if (!license.isPro) {
     const remaining = Math.max(0, limit - cliCharsProcessed);
     if (remaining === 0) {
+      if (preExhaustedBlock) {
+        throwQuotaBlockError(preExhaustedBlock);
+      }
       sessionWasTruncated = true;
       sessionTruncatedLimit = limit;
       if (!cliBudgetExhaustedNotified) {
@@ -845,26 +899,47 @@ function performSanitization(text, { perCallQuota = false } = {}) {
     cliCharsProcessed += textToScrub.length;
   }
 
-  const activeRules = [...customRules];
-  const TRUSTED_BUILTIN_RULE_SYM = Symbol.for('ps.trustedBuiltInRule');
-  DEVOPS_SECRETS_DETECTOR.forEach(rule => {
-    activeRules.push({
-      name: rule.name,
-      pattern: rule.regex.source,
-      regex: new RegExp(rule.regex.source, rule.regex.flags),
-      label: rule.label || 'SECRET',
-      [TRUSTED_BUILTIN_RULE_SYM]: true
-    });
-  });
+  const includeDevOpsRules = detectSecretsEnabled || normalizedProfile === 'dev';
+  if (includeDevOpsRules) {
+    for (let i = 0; i < PRECOMPILED_CLI_DEVOPS_RULES.length; i++) {
+      PRECOMPILED_CLI_DEVOPS_RULES[i].regex.lastIndex = 0;
+    }
+  }
+  const activeRules = includeDevOpsRules
+    ? (customRules.length > 0 ? [...customRules, ...PRECOMPILED_CLI_DEVOPS_RULES] : PRECOMPILED_CLI_DEVOPS_RULES)
+    : customRules;
 
   let result;
   try {
-    result = PrivacyScrubberCore.scrubText(textToScrub, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
+    result = PrivacyScrubberCore.scrubText(textToScrub, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '', effectiveConfigExclusions);
   } catch (err) {
     throw new Error(`ZTDS_SANITIZATION_FAILED: ${err && err.message ? err.message : 'core scrub error'}`);
   }
   if (!result || typeof result.scrubbedText !== 'string') {
     throw new Error('ZTDS_SANITIZATION_FAILED: core engine returned invalid sanitization output.');
+  }
+
+  if (isWrapMode) {
+    const detectedCount = Math.max(
+      Number(result.count) || 0,
+      Array.isArray(result.matches) ? result.matches.length : 0,
+      result.tokenMap ? Object.keys(result.tokenMap).length : 0,
+      result.scrubbedText !== textToScrub ? 1 : 0
+    );
+    if (detectedCount > 0) {
+      if (preExhaustedBlock) {
+        throwQuotaBlockError(preExhaustedBlock);
+      }
+      const wrapQuotaBlock = perCallQuota
+        ? (() => {
+            const st = checkFreeTierLimit(license.isPro, license.isEval);
+            return st.blocked ? st : null;
+          })()
+        : enforceDailyQuotaOnce();
+      if (wrapQuotaBlock) {
+        throwQuotaBlockError(wrapQuotaBlock);
+      }
+    }
   }
 
   if (result.tokenMap) {
@@ -1458,10 +1533,18 @@ if (isWrapMode) {
     process.exit(1);
   }
 
-  const SKIP_SANITIZE_KEYS = new Set([
-    'jsonrpc', 'id', 'method', 'type', 'mimeType', 'role',
-    'protocolVersion', 'cursor', 'nextCursor', 'isError', 'version'
-  ]);
+  const isSafeMcpProtocolField = (keyName, value, depth, inPayloadData, strictErrorMode) => {
+    if (inPayloadData) return false;
+    if (strictErrorMode) {
+      return depth === 0 && (keyName === 'jsonrpc' || keyName === 'id' || keyName === 'code');
+    }
+    if (depth <= 1 && (keyName === 'protocolVersion' || keyName === 'nextCursor' || keyName === 'isError')) return true;
+    if (keyName === 'jsonrpc' && depth <= 1 && value === '2.0') return true;
+    if (keyName === 'type' && depth <= 3 && /^(?:text|image|audio|resource|resource_link)$/i.test(value)) return true;
+    if (keyName === 'role' && depth <= 3 && /^(?:user|assistant|system|developer)$/i.test(value)) return true;
+    if (keyName === 'mimeType' && depth <= 3 && /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+(?:\s*;\s*[^\r\n]+)?$/i.test(value)) return true;
+    return false;
+  };
   const SCHEMA_LISTING_METHODS = new Set([
     'initialize', 'tools/list', 'prompts/list', 'resources/templates/list'
   ]);
@@ -1522,33 +1605,34 @@ if (isWrapMode) {
     return node;
   };
 
-  const deepSanitizeResult = (node, keyName = '', depth = 0, strictErrorMode = false) => {
+  const deepSanitizeResult = (node, keyName = '', depth = 0, strictErrorMode = false, inPayloadData = false) => {
     if (depth > 20 || node === null || node === undefined) return node;
     if (typeof node === 'string') {
-      const skip = strictErrorMode ? (keyName === 'jsonrpc' || keyName === 'id' || keyName === 'code') : SKIP_SANITIZE_KEYS.has(keyName);
+      const skip = isSafeMcpProtocolField(keyName, node, depth, inPayloadData, strictErrorMode);
       if (skip || node.length < 4) return node;
       const trimmed = node.trim();
       if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
         try {
           const parsed = JSON.parse(trimmed);
           if (parsed && typeof parsed === 'object') {
-            return JSON.stringify(deepSanitizeResult(parsed, keyName, depth + 1, strictErrorMode));
+            return JSON.stringify(deepSanitizeResult(parsed, '', depth + 1, strictErrorMode, true));
           }
         } catch (_) {}
       }
       return performSanitization(node);
     }
     if (Array.isArray(node)) {
-      return node.map(item => deepSanitizeResult(item, keyName, depth + 1, strictErrorMode));
+      return node.map(item => deepSanitizeResult(item, keyName, depth + 1, strictErrorMode, inPayloadData));
     }
     if (typeof node === 'object') {
       const out = {};
       for (const [k, v] of Object.entries(node)) {
         if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-        if (!strictErrorMode && (k === 'inputSchema' || k === 'outputSchema' || k === 'capabilities' || k === 'serverInfo')) {
+        if (!inPayloadData && !strictErrorMode && (k === 'inputSchema' || k === 'outputSchema' || k === 'capabilities' || k === 'serverInfo')) {
           out[k] = v;
         } else {
-          out[k] = deepSanitizeResult(v, k, depth + 1, strictErrorMode);
+          const childInPayload = inPayloadData || k === 'structuredContent' || k === 'arguments' || k === 'data';
+          out[k] = deepSanitizeResult(v, k, depth + 1, strictErrorMode, childInPayload);
         }
       }
       return out;
@@ -1939,4 +2023,5 @@ if (isWrapMode) {
     console.error(`Error spawning command: ${err.message}`);
     process.exit(1);
   });
+}
 }

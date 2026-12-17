@@ -52,8 +52,9 @@ const {
   cutAtWhitespaceBoundary: sharedCutAtWhitespaceBoundary,
   resolveConfigPath,
   loadCustomRulesFromDisk,
+  loadConfigExclusionsFromDisk,
+  invalidateConfigJsonCache,
   decodeEmlOrRtfContent,
-  setPiiEngineGetter,
   looksLikePlaceholderKey: sharedLooksLikePlaceholderKey,
   getCanonicalLicenseFilePath
 } = mcpShared;
@@ -66,6 +67,28 @@ const MCP_VERSION = require('./package.json').version;
 // CLI Command Intercept (init / install / setup / uninstall / activate / deactivate / status / doctor / star / trial / memo / help)
 const rawCliArgs = process.argv.slice(2);
 const cliArgs = rawCliArgs;
+
+function getOwnCliArgs(argv) {
+  const dashIdx = argv.indexOf('--');
+  const wrapIdx = argv.indexOf('--wrap');
+  if (wrapIdx !== -1 && (dashIdx === -1 || wrapIdx < dashIdx)) {
+    const endLimit = dashIdx !== -1 ? dashIdx : argv.length;
+    for (let i = wrapIdx + 1; i < endLimit; i++) {
+      const a = argv[i];
+      if ((a === '--profile' || a === '--key' || a === '--token-map' || a === '--payload') && i + 1 < endLimit) {
+        i++;
+        continue;
+      }
+      if (a === '--quiet' || a === '-q' || a === '--verbose' || a === '--json' || a === '--no-detect-secrets') {
+        continue;
+      }
+      return argv.slice(0, i);
+    }
+    return argv.slice(0, endLimit);
+  }
+  return dashIdx !== -1 ? argv.slice(0, dashIdx) : argv;
+}
+const ownCliArgs = getOwnCliArgs(rawCliArgs);
 
 export const TOOLSET_NAMES = {
   simple: new Set([
@@ -142,11 +165,11 @@ export const TOOL_NAME_ALIASES = {
   reset_session: 'guard_session_reset'
 };
 
-const activeToolset = resolveActiveToolset(rawCliArgs, process.env);
-const allowExposeUnmaskRpc = rawCliArgs.includes('--unsafe-expose-unmask-rpc') || process.env.PRIVACYSCRUBBER_EXPOSE_UNMASK_RPC === '1';
-const allowExecUnmask = rawCliArgs.includes('--allow-exec-unmask') || process.env.PRIVACYSCRUBBER_ALLOW_EXEC_UNMASK === '1';
+const activeToolset = resolveActiveToolset(ownCliArgs, process.env);
+const allowExposeUnmaskRpc = ownCliArgs.includes('--unsafe-expose-unmask-rpc') || process.env.PRIVACYSCRUBBER_EXPOSE_UNMASK_RPC === '1';
+const allowExecUnmask = ownCliArgs.includes('--allow-exec-unmask') || process.env.PRIVACYSCRUBBER_ALLOW_EXEC_UNMASK === '1';
 
-if (rawCliArgs.includes('--help') || rawCliArgs.includes('-h') || rawCliArgs.includes('help')) {
+if (ownCliArgs.includes('--help') || ownCliArgs.includes('-h') || ownCliArgs.includes('help')) {
   console.log(`PrivacyScrubber MCP Server v${MCP_VERSION} — Local AI Firewall (Hide PII & Secrets Before LLMs See Them)`);
   const fullCount = 30;
   console.log('\nUsage:');
@@ -167,14 +190,14 @@ if (rawCliArgs.includes('--help') || rawCliArgs.includes('-h') || rawCliArgs.inc
   console.log('  PRIVACYSCRUBBER_KEY=<license key>                     Optional env override (or run "activate <KEY>" for ~/.privacyscrubber/license; Free tier: 100 masking calls/day).');
   process.exit(0);
 }
-if (rawCliArgs.includes('--star') || rawCliArgs.includes('star')) {
+if (ownCliArgs.includes('--star') || ownCliArgs.includes('star')) {
   console.log('Star PrivacyScrubber MCP & ZTDS on GitHub:');
   console.log('  - https://github.com/moxno/privacyscrubber-mcp');
   console.log('  - https://github.com/moxno/ztds.ai');
   console.log('  - CLI: gh repo star moxno/privacyscrubber-mcp && gh repo star moxno/ztds.ai');
   process.exit(0);
 }
-if (rawCliArgs.includes('--trial') || rawCliArgs.includes('trial')) {
+if (ownCliArgs.includes('--trial') || ownCliArgs.includes('trial')) {
   console.log('\n======================================================================');
   console.log('  PrivacyScrubber 7-Day Free B2B Trial (TEAMS & Developer SDK)');
   console.log('======================================================================');
@@ -197,12 +220,12 @@ if (rawCliArgs.includes('--trial') || rawCliArgs.includes('trial')) {
   console.log('======================================================================\n');
   process.exit(0);
 }
-if (rawCliArgs.includes('--memo') || rawCliArgs.includes('memo')) {
-  const tierArg = rawCliArgs.includes('--sdk') ? 'sdk' : 'teams';
+if (ownCliArgs.includes('--memo') || ownCliArgs.includes('memo')) {
+  const tierArg = ownCliArgs.includes('--sdk') ? 'sdk' : 'teams';
   console.log(generateProcurementMemo({ targetTier: tierArg, format: 'text' }));
   process.exit(0);
 }
-if (rawCliArgs.includes('--hook') || rawCliArgs.includes('--wrap')) {
+if (ownCliArgs.includes('--hook') || ownCliArgs.includes('--wrap')) {
   await import('./pii-masking-run.js');
   await new Promise(() => {});
 }
@@ -226,7 +249,7 @@ if (cliArgs[0] === 'doctor' || cliArgs[0] === '--doctor') {
   const report = await runDoctor(cliArgs.slice(1));
   process.exit(report && report.ok ? 0 : 1);
 }
-if (rawCliArgs.some(arg => ['init', 'install', '--install', 'setup', '--setup', 'uninstall', '--uninstall', '--remove'].includes(arg))) {
+if (ownCliArgs.some(arg => ['init', 'install', '--install', 'setup', '--setup', 'uninstall', '--uninstall', '--remove'].includes(arg))) {
   const { runInstaller } = await import('./install.js');
   const isRemove = rawCliArgs.some(arg => ['uninstall', '--uninstall', '--remove'].includes(arg));
   const forwardedArgs = rawCliArgs.filter(a => !['init', 'install', '--install', 'setup', '--setup', 'uninstall'].includes(a));
@@ -277,11 +300,6 @@ function ensureEngineInitialized() {
   }
   return { PrivacyScrubberCore, LicenseManager, piiEngine };
 }
-
-setPiiEngineGetter(() => {
-  ensureEngineInitialized();
-  return piiEngine;
-});
 
 export const CANONICAL_INDUSTRY_PROFILES = [
   'General', 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA',
@@ -653,7 +671,6 @@ export class StreamingDetokenizer {
     this.replacer = buildStreamReplacer(this.tokenMap, this.options);
     this.pendingBuffer = '';
     this.hasTokens = Object.keys(this.tokenMap).length > 0;
-    this._lastTokenCount = Object.keys(this.tokenMap).length;
     this._lastMapSig = computeTokenMapSignature(this.tokenMap);
     this._bareTargets = collectBareTokenPrefixes(this.tokenMap);
     this.decoder = new TextDecoder('utf-8', { fatal: false });
@@ -672,7 +689,6 @@ export class StreamingDetokenizer {
       this.tokenMap = newMap;
       this.replacer = buildStreamReplacer(this.tokenMap, this.options);
       this.hasTokens = Object.keys(this.tokenMap).length > 0;
-      this._lastTokenCount = Object.keys(this.tokenMap).length;
       this._lastMapSig = computeTokenMapSignature(this.tokenMap);
       this._bareTargets = collectBareTokenPrefixes(this.tokenMap);
     }
@@ -713,7 +729,6 @@ export class StreamingDetokenizer {
       this.replacer = buildStreamReplacer(this.tokenMap, this.options);
       const currentTokenCount = Object.keys(this.tokenMap).length;
       this.hasTokens = currentTokenCount > 0;
-      this._lastTokenCount = currentTokenCount;
       this._lastMapSig = currentSig;
       this._bareTargets = collectBareTokenPrefixes(this.tokenMap);
     }
@@ -1284,7 +1299,7 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'Slack Enterprise / Refresh Token', regex: /\bxoxe\.xox[baprs]-\d-[a-zA-Z0-9-]{10,}\b|\bxox[eapbrs]-[a-zA-Z0-9-]{10,}\b/g, label: 'API_TOKEN' },
     { name: 'Telegram Bot API Token', regex: /\b\d{8,10}:AA[A-Za-z0-9_-]{33}\b/g, label: 'API_TOKEN' },
     { name: 'Age Encryption Secret Key', regex: /\bAGE-SECRET-KEY-1[A-Z0-9]{58}\b/g, label: 'SECRET' },
-    { name: 'Modern Cloud & AI Platform Key', regex: /\b(?:sbp_[a-fA-F0-9]{40}|dop_v1_[a-fA-F0-9]{64}|doo_v1_[a-fA-F0-9]{64}|dp\.(?:st|pt|ct|sa)\.[a-zA-Z0-9_-]{20,}|lin_api_[a-zA-Z0-9]{32,64}|ntn_[a-zA-Z0-9]{32,64}|secret_[a-zA-Z0-9]{32,64}|gsk_[a-zA-Z0-9]{32,64}|r8_[a-zA-Z0-9]{24,64}|tvly-[a-zA-Z0-9_-]{20,64}|fc-[a-fA-F0-9]{32}|dapi[a-fA-F0-9]{32}(?:-\d)?|re_[a-zA-Z0-9_]{20,64}|napi_[a-zA-Z0-9]{32,64}|[a-zA-Z0-9]{14}\.atlasv1\.[a-zA-Z0-9]{50,80}|pypi-[A-Za-z0-9_-]{16,128}|whsec_[A-Za-z0-9+/=_-]{24,128}|shpat_[a-fA-F0-9]{32}|shpss_[a-fA-F0-9]{32}|shpca_[a-fA-F0-9]{32}|shppa_[a-fA-F0-9]{32}|hvs\.[A-Za-z0-9_-]{24,128}|hvb\.[A-Za-z0-9_-]{24,128}|glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}|glc_[A-Za-z0-9+/=_-]{20,128}|pscale_tkn_[A-Za-z0-9_.-]{20,64}|pscale_pw_[A-Za-z0-9_.-]{20,64}|pat[A-Za-z0-9]{14}\.[a-fA-F0-9]{64}|pat-(?:na1|eu1)-[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}|sq0atp-[A-Za-z0-9_-]{22,64}|sq0csp-[A-Za-z0-9_-]{32,64}|NRAK-[A-Z0-9]{27}|v1\.0-[a-fA-F0-9]{24}-[a-fA-F0-9]{16,160}|ATATT3xFfGF0[A-Za-z0-9+/=_-]{24,128}|tskey-(?:auth|api|client)-[A-Za-z0-9_-]{20,96}|sntry[su]_[A-Za-z0-9+/=_-]{32,160}|(?:pk|sk)\.eyJ1[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{16,}|key-[a-f0-9]{32}|[a-fA-F0-9]{32}-us\d{1,2})\b/g, label: 'API_TOKEN' },
+    { name: 'Modern Cloud & AI Platform Key', regex: /\b(?:sbp_[a-fA-F0-9]{40}|sb_secret_[A-Za-z0-9_-]{20,64}|xai-[A-Za-z0-9]{24,128}|sk-or-v1-[A-Za-z0-9]{32,96}|vcp_[A-Za-z0-9_-]{20,96}|vck_[A-Za-z0-9_-]{20,96}|vci_[A-Za-z0-9_-]{20,96}|vca_[A-Za-z0-9_-]{20,96}|vcr_[A-Za-z0-9_-]{20,96}|cf(?:ut|at|ast|k)_[A-Za-z0-9_-]{24,128}|cf_[A-Za-z0-9_-]{30,128}|fn_[A-Za-z0-9_-]{24,128}|ddsat_[A-Za-z0-9_-]{24,96}|dop_v1_[a-fA-F0-9]{64}|doo_v1_[a-fA-F0-9]{64}|dp\.(?:st|pt|ct|sa)\.[a-zA-Z0-9_-]{20,}|lin_api_[a-zA-Z0-9]{32,64}|ntn_[a-zA-Z0-9]{32,64}|secret_[a-zA-Z0-9]{32,64}|gsk_[a-zA-Z0-9]{32,64}|r8_[a-zA-Z0-9]{24,64}|tvly-[a-zA-Z0-9_-]{20,64}|fc-[a-fA-F0-9]{32}|dapi[a-fA-F0-9]{32}(?:-\d)?|re_[a-zA-Z0-9_]{20,64}|napi_[a-zA-Z0-9]{32,64}|[a-zA-Z0-9]{14}\.atlasv1\.[a-zA-Z0-9]{50,80}|pypi-[A-Za-z0-9_-]{16,128}|whsec_[A-Za-z0-9+/=_-]{16,128}|shpat_[a-fA-F0-9]{32}|shpss_[a-fA-F0-9]{32}|shpca_[a-fA-F0-9]{32}|shppa_[a-fA-F0-9]{32}|hv[sbr]\.[A-Za-z0-9_-]{24,128}(?:\.[A-Za-z0-9_-]{2,32})?|glsa_[A-Za-z0-9]{32}_[A-Fa-f0-9]{8}|glc_[A-Za-z0-9+/=_-]{20,128}|pscale_tkn_[A-Za-z0-9_.-]{20,64}|pscale_pw_[A-Za-z0-9_.-]{20,64}|pat[A-Za-z0-9]{14}\.[a-fA-F0-9]{64}|pat-(?:na1|eu1)-[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}|sq0atp-[A-Za-z0-9_-]{22,64}|sq0csp-[A-Za-z0-9_-]{32,64}|NRAK-[A-Z0-9]{27}|v1\.0-[a-fA-F0-9]{24}-[a-fA-F0-9]{16,160}|ATATT3xFfGF0[A-Za-z0-9+/=_-]{24,128}|tskey-(?:auth|api|client)-[A-Za-z0-9_-]{20,96}|sntry[su]_[A-Za-z0-9+/=_-]{32,160}|(?:pk|sk)\.eyJ1[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{16,}|key-[a-f0-9]{32}|[a-fA-F0-9]{32}-us\d{1,2})\b/g, label: 'API_TOKEN' },
     { name: 'Twilio Account SID / API Key', regex: /\b(?:AC|SK)[a-fA-F0-9]{32}\b/g, label: 'API_TOKEN' },
     { name: 'Bcrypt / Argon2 Password Hash', regex: /(?<![A-Za-z0-9])(?:\$2[aby]\$\d{2}\$[./A-Za-z0-9=]{20,60}|\$argon2(?:id|i|d)\$[^\s"']{15,120})/g, label: 'SECRET' },
     { name: 'JSON Web Token (JWT)', regex: /\beyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\b/g, label: 'JWT_TOKEN' },
@@ -1298,8 +1313,8 @@ const DEVOPS_SECRETS_DETECTOR = [
     { name: 'URL Query Parameter Secret', regex: /(?<=[?&](?:api_key|apikey|access_token|client_secret|auth_token|token|secret|password|private_key|refresh_token|code_verifier|id_token|client_assertion)=)[^\s"'\x26#)>]{8,}?(?=[.,;\]]*(?:[\s"'\x26#)>]|$))/gi, label: 'SECRET' },
     { name: 'CLI Credential Flag / Curl User Auth', regex: /(?:\bcurl\b[^\r\n]*?\s(?:-u|--user)\s+["']?[A-Za-z0-9_.+-]+:[^\s"',;)]+|\b(?:--password|--api-key|--apikey|--access-token|--auth-token|--client-secret|--secret-key|--private-key)(?:=|\s+)["']?[^\s"',;)]{6,}["']?)/gi, label: 'SECRET' },
     { name: 'HTTP API Key Header', regex: /\b(?:X-API-Key|X-Amz-Security-Token|X-Functions-Key|X-Shopify-Access-Token|X-Auth-Token|Api-Key)\s*:\s*["']?[A-Za-z0-9_.\-~+/=]{12,}["']?/gi, label: 'SECRET' },
-    { name: 'Docker Registry Auth / K8s Secret Base64', regex: /(?<=["']?(?:auth|identitytoken|registrytoken|\.dockerconfigjson)["']?\s*:\s*["'])[A-Za-z0-9+/=]{16,}(?=["'])/gi, label: 'SECRET' },
-    { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)[^\S\r\n]+)[a-zA-Z0-9_\-\.~+/=]{16,}(?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization[^\S\r\n]*:[^\S\r\n]*Basic[^\S\r\n]+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
+    { name: 'Docker Registry Auth / K8s Secret Base64', regex: /(?:(?<=["']?(?:auth|identitytoken|registrytoken|\.dockerconfigjson)["']?\s*:\s*["'])[A-Za-z0-9+/=]{16,}(?=["'])|(?<=\b(?:tls\.key|tls\.crt|ca\.crt|client-certificate-data|client-key-data)[^\S\r\n]*:[^\S\r\n]*["']?)[A-Za-z0-9+\/=]{16,})/gi, label: 'SECRET' },
+    { name: 'Bearer / Basic Auth Header Token', regex: /(?:(?<=\b(?:Bearer|Token)[^\S\r\n]+)[a-zA-Z0-9_\-\.~+/=]{15,}[a-zA-Z0-9_\-~+/=](?![a-zA-Z0-9_\-\.~+/=])|(?<=\bAuthorization[^\S\r\n]*:[^\S\r\n]*Basic[^\S\r\n]+)[A-Za-z0-9+/=]{8,}(?![A-Za-z0-9+/=]))/gi, label: 'SECRET' },
     { name: 'Database/API Secret', regex: /(?<![?&])\b(?!(?:TOKEN_TYPE|AUTH_MODE|KEY_ROTATION|PASSWORD_POLICY|SECRET_ENGINE)\b)(?:(?:DB|POSTGRES|REDIS|MYSQL|DATABASE)[-_]?(?:PASSWORD|PASS|SECRET|KEY|PWD|CREDENTIALS?|TOKEN|AUTH)|AWS[-_]?(?:SECRET_ACCESS_KEY|SECRET_KEY|SESSION_TOKEN|SECURITY_TOKEN)|API[-_]?(?:KEY|SECRET|TOKEN|PASS|PASSWORD|AUTH|CREDENTIALS?)|[A-Za-z0-9_]{0,32}(?:SECRET|PASSWORD|PASSWD|TOKEN)[A-Za-z0-9_]{0,32}|ENCRYPTION[-_]KEY|PRIMARY[-_]ACCESS[-_]KEY)["']?[^\S\r\n]*[:=][^\S\r\n]*["']?(?:Bearer[^\S\r\n]+)?(?!["'\s&;\r\n,}\]]|\[[A-Z][A-Z0-9_]{1,28}_\d+\]|true\b|false\b|null\b|undefined\b|none\b|bearer(?:$|\r|\n|["',;}]))([^\s"'&;\r\n,}\]]+?)(?=\.?(?:["'\s&;\r\n,}\]]|$))/gi, label: 'SECRET' }
 ];
 
@@ -1793,15 +1808,16 @@ function describeTruncation(wasTruncated, charLimit) {
   return `${tierLabel}: input truncated to ${Number(charLimit).toLocaleString()} chars per call (the rest was not returned)`;
 }
 
-function formatAuditReceipt(telemetry, compact = false, wasTruncated = false, charLimit = 15000, verboseReceipt = false) {
+function formatAuditReceipt(telemetry, compact = false, wasTruncated = false, charLimit = 15000, verboseReceipt = false, license = null) {
   const isVerbose = verboseReceipt === true;
   const isCompact = !isVerbose && (compact === true || process.env.PRIVACYSCRUBBER_COMPACT_RECEIPT === '1' || process.env.PRIVACYSCRUBBER_COMPACT_RECEIPT === 'true');
   const entitiesList = Object.entries(telemetry.entities || {})
     .map(([type, count]) => `${count} ${type}`)
     .join(', ');
   const truncText = describeTruncation(wasTruncated, charLimit);
+  const licWarn = truncText ? formatTruncationLicenseNotice(license) : '';
   const truncUpsell = truncText
-    ? `\n${formatMcpUpsell({ tier: 'teams', medium: 'truncation', profile: (typeof wasTruncated === 'object' && wasTruncated.profile) ? wasTruncated.profile : null })}`
+    ? `${licWarn ? `\n${licWarn}` : ''}\n${formatMcpUpsell({ tier: 'teams', medium: 'truncation', profile: (typeof wasTruncated === 'object' && wasTruncated.profile) ? wasTruncated.profile : null })}`
     : '';
 
   if (isCompact) {
@@ -2180,24 +2196,38 @@ function buildMcpInstructions(toolsetName, allowUnmaskRpc) {
 
 export const looksLikePlaceholderKey = sharedLooksLikePlaceholderKey;
 
-// Returns a one-line warning when a key is configured (via env or ~/.privacyscrubber/license) but does not unlock a paid/eval tier.
-export function getLicenseKeyWarning(license) {
+// Returns a one-line warning when a key is configured (via env, ~/.privacyscrubber/license, privacyscrubber.json, or IDE config) but does not unlock a paid/eval tier.
+export function getLicenseKeyWarning(license, { includeExpired = false } = {}) {
   const lic = license || checkLicenseStatus();
   const raw = String((lic && lic.rawKey) || '').trim();
   if (!raw || lic.isPro || lic.isEval) return '';
   const sourceLabel = lic.source === 'file'
     ? `License file (${lic.sourceDetail || '~/.privacyscrubber/license'})`
-    : (lic.sourceDetail || 'PRIVACYSCRUBBER_KEY');
+    : (lic.source === 'config'
+        ? `Config file (${lic.sourceDetail || 'privacyscrubber.json'})`
+        : (lic.source === 'ide'
+            ? `IDE MCP config (${lic.sourceDetail || 'mcp.json'})`
+            : (lic.sourceDetail || 'PRIVACYSCRUBBER_KEY')));
   if (lic.placeholder || looksLikePlaceholderKey(raw)) {
     return lic.source === 'file'
       ? `${sourceLabel} contains a placeholder value. Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day). Run "npx -y @privacyscrubber/mcp-server deactivate" or "activate <YOUR_KEY>".`
-      : `${sourceLabel} is set to a placeholder value. Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day). Remove the env entry or run "npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>".`;
+      : `${sourceLabel} is set to a placeholder value. Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day). Remove the entry or run "npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>".`;
   }
   if (lic.expired) {
-    // checkLicenseStatus() already printed the one-time expiry warning.
-    return '';
+    if (!includeExpired) {
+      // checkLicenseStatus() already printed the one-time expiry warning.
+      return '';
+    }
+    return `${sourceLabel} has expired (${lic.error || 'expired'}). Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day).`;
   }
   return `${sourceLabel} is set but is not a valid license (${lic.error || 'invalid'}). Running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day).`;
+}
+
+function formatTruncationLicenseNotice(license) {
+  const lic = license || checkLicenseStatus();
+  if (!lic || lic.isPro || lic.isEval) return '';
+  const warn = getLicenseKeyWarning(lic, { includeExpired: true });
+  return warn ? `[License Notice: ${warn}]` : '';
 }
 
 function describeTierShort(license) {
@@ -2256,6 +2286,10 @@ const ALL_TOOLS = [
               type: "string",
               description: "Output format: 'detailed' (default markdown), 'summary', or 'json'.",
               enum: ["detailed", "summary", "json"]
+            },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
             }
           },
           required: ["text"]
@@ -2406,6 +2440,10 @@ const ALL_TOOLS = [
               type: "boolean",
               description: "Optional. Compact 1-line audit summary."
             },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Auto-scan for API keys, JWTs, credentials, and high-entropy secrets (default: true). Set false to skip secret detection."
+            },
             verbose_receipt: {
               type: "boolean",
               description: "Optional. Detailed multi-line audit receipt breakdown."
@@ -2451,6 +2489,10 @@ const ALL_TOOLS = [
             ignore_node_modules: {
               type: "boolean",
               description: "Whether to ignore 'node_modules' directories. Defaults to true."
+            },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
             }
           },
           required: ["directory_path"]
@@ -2488,6 +2530,10 @@ const ALL_TOOLS = [
             no_backup: {
               type: "boolean",
               description: "If true, does not create a .bak file. Use with extreme caution!"
+            },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
             }
           },
           required: ["file_path"]
@@ -2666,6 +2712,10 @@ const ALL_TOOLS = [
               type: "boolean",
               description: "Optional. Detailed multi-line audit receipt breakdown."
             },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
+            },
             session_id: {
               type: "string",
               description: "Optional session ID for multi-agent isolation. Defaults to 'default'."
@@ -2706,6 +2756,10 @@ const ALL_TOOLS = [
             verbose_receipt: {
               type: "boolean",
               description: "Optional. Detailed multi-line audit receipt breakdown."
+            },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
             },
             session_id: {
               type: "string",
@@ -2894,6 +2948,10 @@ const ALL_TOOLS = [
               type: "boolean",
               description: "Optional. Detailed multi-line audit receipt breakdown."
             },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
+            },
             session_id: {
               type: "string",
               description: "Optional session ID for isolated multi-task agent memory. Defaults to 'default'."
@@ -2979,6 +3037,18 @@ const ALL_TOOLS = [
             text: {
               type: "string",
               description: "Optional raw text to sanitize and include in the exported audit log event."
+            },
+            profile: {
+              type: "string",
+              description: PROFILE_PARAM_DESCRIPTION
+            },
+            sector: {
+              type: "string",
+              description: SECTOR_PARAM_DESCRIPTION
+            },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
             }
           }
         }
@@ -3056,6 +3126,10 @@ const ALL_TOOLS = [
             sector: {
               type: "string",
               description: SECTOR_PARAM_DESCRIPTION
+            },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
             }
           },
           required: ["text"]
@@ -3113,6 +3187,10 @@ const ALL_TOOLS = [
             sector: {
               type: "string",
               description: SECTOR_PARAM_DESCRIPTION
+            },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
             }
           },
           required: ["text"]
@@ -3571,22 +3649,75 @@ function assertRegularNonSymlinkOrAbsent(targetPath, label = "target path") {
   return null;
 }
 
+const _filePathLocks = new Map();
+
+async function withFilePathLock(filePath, fn) {
+  const lockKey = path.resolve(String(filePath));
+  const prev = _filePathLocks.get(lockKey) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => { release = resolve; });
+  const tail = prev.catch(() => {}).then(() => next);
+  _filePathLocks.set(lockKey, tail);
+  await prev.catch(() => {});
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (_filePathLocks.get(lockKey) === tail) {
+      _filePathLocks.delete(lockKey);
+    }
+  }
+}
+
 function safeWriteFileNoFollow(filePath, content, { append = false, label = "target file" } = {}) {
   const errMsg = assertRegularNonSymlinkOrAbsent(filePath, label);
   if (errMsg) {
     throw new Error(errMsg);
   }
   const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
-  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | (append ? fs.constants.O_APPEND : fs.constants.O_TRUNC) | noFollowFlag;
-  const fd = fs.openSync(filePath, flags, 0o600);
-  try {
-    const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8');
-    let offset = 0;
-    while (offset < buf.length) {
-      offset += fs.writeSync(fd, buf, offset, buf.length - offset);
+  const buf = Buffer.isBuffer(content) ? content : Buffer.from(String(content), 'utf8');
+
+  if (append) {
+    const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND | noFollowFlag;
+    const fd = fs.openSync(filePath, flags, 0o600);
+    try {
+      let offset = 0;
+      while (offset < buf.length) {
+        offset += fs.writeSync(fd, buf, offset, buf.length - offset);
+      }
+    } finally {
+      fs.closeSync(fd);
     }
+    return;
+  }
+
+  const dir = path.dirname(filePath);
+  const base = path.basename(filePath);
+  const tmpPath = path.join(dir, `.${base}.ps-tmp-${process.pid}-${crypto.randomBytes(6).toString('hex')}`);
+  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollowFlag;
+  let fd;
+  let renamed = false;
+  try {
+    fd = fs.openSync(tmpPath, flags, 0o600);
+    try {
+      let offset = 0;
+      while (offset < buf.length) {
+        offset += fs.writeSync(fd, buf, offset, buf.length - offset);
+      }
+    } finally {
+      fs.closeSync(fd);
+      fd = undefined;
+    }
+    const postCheckErr = assertRegularNonSymlinkOrAbsent(filePath, label);
+    if (postCheckErr) {
+      throw new Error(postCheckErr);
+    }
+    fs.renameSync(tmpPath, filePath);
+    renamed = true;
   } finally {
-    fs.closeSync(fd);
+    if (!renamed) {
+      try { fs.unlinkSync(tmpPath); } catch (_) {}
+    }
   }
 }
 
@@ -3596,7 +3727,28 @@ function safeCopyBackupNoFollow(srcPath, bakPath) {
   const bakErr = assertRegularNonSymlinkOrAbsent(bakPath, "backup file");
   if (bakErr) throw new Error(bakErr);
   const raw = fs.readFileSync(srcPath);
-  safeWriteFileNoFollow(bakPath, raw, { append: false, label: "backup file" });
+  const noFollowFlag = (fs.constants && typeof fs.constants.O_NOFOLLOW === 'number') ? fs.constants.O_NOFOLLOW : 0;
+  const flags = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | noFollowFlag;
+  let fd;
+  try {
+    fd = fs.openSync(bakPath, flags, 0o600);
+  } catch (err) {
+    if (err && err.code === 'EEXIST') {
+      const existingErr = assertRegularNonSymlinkOrAbsent(bakPath, "backup file");
+      if (existingErr) throw new Error(existingErr);
+      return false;
+    }
+    throw err;
+  }
+  try {
+    let offset = 0;
+    while (offset < raw.length) {
+      offset += fs.writeSync(fd, raw, offset, raw.length - offset);
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return true;
 }
 
 function canonicalizePathWithExistingAncestor(targetPath) {
@@ -4125,8 +4277,6 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
     return { isError: true, content: [{ type: "text", text: profCheck.error }] };
   }
   const sessionId = (typeof args?.session_id === "string" && args.session_id.trim()) ? args.session_id.trim() : "default";
-  const session = getSessionMap(sessionId);
-  const ignoreList = getSessionIgnoreList(sessionId);
   const requestedMax = Number(args?.max_files);
   const maxFiles = Number.isFinite(requestedMax) && requestedMax > 0
     ? Math.min(Math.floor(requestedMax), MASK_PATH_HARD_MAX_FILES)
@@ -4227,6 +4377,9 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
       const fileIsAdvanced = canonicalProfileSlug(fileProfile) !== "general";
       const charLimit = (fileIsAdvanced && !license.isPro) ? 5000 : 15000;
       const processed = (!license.isPro && content.length > charLimit) ? cutAtWhitespaceBoundary(content, charLimit) : content;
+      // Re-acquire session references after async directory walk/file read so a concurrent reset cannot orphan tokens.
+      const session = getSessionMap(sessionId);
+      const ignoreList = getSessionIgnoreList(sessionId);
       const { scrubbedText, newTokens } = performSanitization(processed, fileProfile, ignoreList, session, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       const present = collectPresentTokens(scrubbedText, newTokens, session);
       Object.assign(allPresent, present);
@@ -4275,10 +4428,12 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
     summary.push('', `Note: masked content output capped at ${MASK_PATH_MAX_OUTPUT_CHARS.toLocaleString()} characters; call mask_path on individual files for the rest.`);
   }
   if (anyTruncated) {
+    const licWarn = formatTruncationLicenseNotice(license);
+    if (licWarn) summary.push('', licWarn);
     summary.push('', formatMcpUpsell({ tier: 'teams', medium: 'mask_path_truncation', profile: profCheck.normalizedProfile }));
   }
   summary.push('', 'Masked content (placeholders like [EMAIL_1] restore with restore_text in the same session):', '', ...outputBlocks);
-  const receiptMd = formatAuditReceipt(telemetry, true, false, 15000, false);
+  const receiptMd = formatAuditReceipt(telemetry, true, false, 15000, false, license);
 
   return {
     structuredContent: {
@@ -4299,6 +4454,7 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   ensureEngineInitialized();
+  invalidateConfigJsonCache({ onlyMissing: true });
   let { name, arguments: args } = request.params;
   if (Object.prototype.hasOwnProperty.call(TOOL_NAME_ALIASES, name)) {
     name = TOOL_NAME_ALIASES[name];
@@ -4353,8 +4509,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         };
       }
 
-      const targetProfile = profCheck.profile;
-      const normalizedProfile = profCheck.normalizedProfile;
+      let targetProfile = profCheck.profile;
+      let normalizedProfile = profCheck.normalizedProfile;
+      const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
+      if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+        targetProfile = "Dev";
+        normalizedProfile = "dev";
+        mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps secrets. Activated 'Dev' profile rules.${colors.reset}\n`);
+      }
       const customRules = loadCustomRules();
       const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
       const wasTruncated = !license.isPro && text.length > charLimit;
@@ -4363,7 +4525,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       // Read-only dry-run map: NEVER mutates global token map
       const dryRunMap = {};
       const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
-      const result = PrivacyScrubberCore.scrubText(auditInput, activeRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '');
+      const result = PrivacyScrubberCore.scrubText(auditInput, activeRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '', mergeIgnoreListWithConfig());
       const telemetry = buildCisoAuditTelemetry(result.tokenMap || {});
 
       // Pass-through audit: only counted against the Free daily cap when something was found.
@@ -4372,6 +4534,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return buildDailyLimitBlockedResponse(limitStatus);
       }
 
+      const truncLicNotice = wasTruncated ? formatTruncationLicenseNotice(license) : '';
       const structuredAudit = {
         riskLevel: telemetry.riskLevel,
         totalDetected: telemetry.totalDetected,
@@ -4402,7 +4565,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         const actionNote = telemetry.totalDetected > 0
           ? "Action: call sanitize_text before external LLM calls."
           : "Status: Clean.";
-        const summaryUpsell = wasTruncated ? `\n${formatMcpUpsell({ tier: 'teams', medium: 'audit_truncation', profile: normalizedProfile })}` : '';
+        const summaryUpsell = wasTruncated
+          ? `${truncLicNotice ? `\n${truncLicNotice}` : ''}\n${formatMcpUpsell({ tier: 'teams', medium: 'audit_truncation', profile: normalizedProfile })}`
+          : '';
         const summaryText = `Audit Summary: Risk=${telemetry.riskLevel} | Total=${telemetry.totalDetected} | Profile=${targetProfile} | Entities=${entityInline} | Frameworks=${frameworksInline}${truncNote}. ${actionNote}${summaryUpsell}`;
         return {
           structuredContent: structuredAudit,
@@ -4418,6 +4583,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       if (wasTruncated) {
         const tierLabel = license.isEval ? 'EVAL Tier Notice' : 'Free Tier Notice';
         report += `* **${tierLabel}:** Audited the first ${auditInput.length.toLocaleString()} of ${text.length.toLocaleString()} characters (limit ${charLimit.toLocaleString()} per call, cut at a word boundary).\n`;
+        if (truncLicNotice) report += `\n${truncLicNotice}\n`;
         report += `\n${formatMcpUpsell({ tier: 'teams', medium: 'audit_truncation', profile: normalizedProfile })}\n`;
       }
       report += `\n`;
@@ -4713,8 +4879,6 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const targetProfile = profCheck.profile;
       const { compact = false, verbose_receipt = false, session_id } = args || {};
       const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
-      const targetSession = getSessionMap(normalizedSessionId);
-      const targetIgnoreList = getSessionIgnoreList(normalizedSessionId);
       const safeTarget = resolveWorkspaceSafePath(rawPath, "file_path");
       if (!safeTarget.ok) {
         return { isError: true, content: [{ type: "text", text: safeTarget.error }] };
@@ -4773,6 +4937,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       const { processedText: processedContent, wasTruncated, truncation } = truncateIfFree(content, license.isPro, charLimit, finalProfile, license.isEval);
+      // Re-acquire session references after async document extraction so concurrent reset/eviction cannot strand tokens.
+      const targetSession = getSessionMap(normalizedSessionId);
+      const targetIgnoreList = getSessionIgnoreList(normalizedSessionId);
       const { scrubbedText, newTokens } = performSanitization(processedContent, finalProfile, targetIgnoreList, targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, targetSession);
       const telemetry = buildCisoAuditTelemetry(presentTokens);
@@ -4814,93 +4981,110 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return { isError: true, content: [{ type: "text", text: safeTarget.error }] };
       }
       const resolvedRedactPath = safeTarget.resolvedPath;
-      if (!fs.existsSync(resolvedRedactPath)) {
-        return { isError: true, content: [{ type: "text", text: `Error: File not found at path: ${file_path}` }] };
-      }
-
-      try {
-        const lstat = await fs.promises.lstat(resolvedRedactPath);
-        if (lstat.isSymbolicLink() || !lstat.isFile()) {
-          return { isError: true, content: [{ type: "text", text: `Error: Target must be a regular non-symlink file.` }] };
-        }
-        if (lstat.size > 50 * 1024 * 1024) {
-          return { isError: true, content: [{ type: "text", text: `Error: File is too large (>50MB).` }] };
+      return await withFilePathLock(resolvedRedactPath, async () => {
+        if (!fs.existsSync(resolvedRedactPath)) {
+          return { isError: true, content: [{ type: "text", text: `Error: File not found at path: ${file_path}` }] };
         }
 
-        const buffer = fs.readFileSync(resolvedRedactPath);
-        if (buffer.indexOf(0) !== -1) {
-          return { isError: true, content: [{ type: "text", text: `Error: Cannot redact binary file.` }] };
-        }
-        const ext = path.extname(resolvedRedactPath).toLowerCase();
-        const content = decodeEmlOrRtfContent(buffer.toString('utf8'), ext);
-
-        const license = checkLicenseStatus();
-        const profCheck = resolveProfileWithEntitlement(args, license, "General");
-        if (!profCheck.allowed) {
-          return { isError: true, content: [{ type: "text", text: profCheck.error }] };
-        }
-        const normalizedProfile = profCheck.normalizedProfile;
-        const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
-        if (!license.isPro && content.length > charLimit) {
-          const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
-          return {
-            isError: true,
-            content: [{
-              type: "text",
-              text: [
-                `Error: ${tierLabel} redact_file supports up to ${charLimit.toLocaleString()} characters for profile '${profCheck.profile}' (file has ${content.length.toLocaleString()} characters). In-place file truncation is unsafe.`,
-                formatMcpUpsell({ tier: 'teams', medium: 'redact_file_limit', profile: normalizedProfile })
-              ].join('\n')
-            }]
-          };
-        }
-
-        const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
-        if (limitStatus.blocked) {
-          return buildDailyLimitBlockedResponse(limitStatus);
-        }
-
-        const customRules = loadCustomRules();
-        const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
-        const localSessionMap = {};
-        const result = PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
-        const foundTokens = (result && result.tokenMap) ? result.tokenMap : localSessionMap;
-
-        const counts = {};
-        Object.keys(foundTokens).forEach(token => {
-          const match = String(token).trim().match(/^(?:\[|<|\{\{|__)([A-Za-z0-9_]+)_\d+(?:\]|>|\}\}|__)$/);
-          if (match) {
-            const tKey = match[1].toUpperCase();
-            counts[tKey] = (counts[tKey] || 0) + 1;
+        try {
+          const lstat = await fs.promises.lstat(resolvedRedactPath);
+          if (lstat.isSymbolicLink() || !lstat.isFile()) {
+            return { isError: true, content: [{ type: "text", text: `Error: Target must be a regular non-symlink file.` }] };
           }
-        });
-        const summary = Object.entries(counts).map(([type, count]) => `${count} ${type}`).join(', ') || 'None';
-        const tokenCount = Object.keys(foundTokens).length;
+          if (lstat.size > 50 * 1024 * 1024) {
+            return { isError: true, content: [{ type: "text", text: `Error: File is too large (>50MB).` }] };
+          }
 
-        if (dry_run) {
+          const buffer = fs.readFileSync(resolvedRedactPath);
+          if (buffer.indexOf(0) !== -1) {
+            return { isError: true, content: [{ type: "text", text: `Error: Cannot redact binary file.` }] };
+          }
+          const ext = path.extname(resolvedRedactPath).toLowerCase();
+          const content = decodeEmlOrRtfContent(buffer.toString('utf8'), ext);
+
+          const license = checkLicenseStatus();
+          const profCheck = resolveProfileWithEntitlement(args, license, "General");
+          if (!profCheck.allowed) {
+            return { isError: true, content: [{ type: "text", text: profCheck.error }] };
+          }
+          let targetProfile = profCheck.profile;
+          let normalizedProfile = profCheck.normalizedProfile;
+          const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
+          const baseNameLower = path.basename(resolvedRedactPath).toLowerCase();
+          const isEnvOrCodeExt = MASK_PATH_CODE_EXTS.has(ext) || baseNameLower === '.env' || baseNameLower.startsWith('.env.');
+          if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
+            targetProfile = "Dev";
+            normalizedProfile = "dev";
+            mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps file '${path.basename(resolvedRedactPath)}'. Activated 'Dev' profile rules.${colors.reset}\n`);
+          }
+          const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
+          if (!license.isPro && content.length > charLimit) {
+            const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
+            const licWarn = formatTruncationLicenseNotice(license);
+            return {
+              isError: true,
+              content: [{
+                type: "text",
+                text: [
+                  ...(licWarn ? [licWarn] : []),
+                  `Error: ${tierLabel} redact_file supports up to ${charLimit.toLocaleString()} characters for profile '${targetProfile}' (file has ${content.length.toLocaleString()} characters). In-place file truncation is unsafe.`,
+                  formatMcpUpsell({ tier: 'teams', medium: 'redact_file_limit', profile: normalizedProfile })
+                ].join('\n')
+              }]
+            };
+          }
+
+          const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
+          if (limitStatus.blocked) {
+            return buildDailyLimitBlockedResponse(limitStatus);
+          }
+
+          const customRules = loadCustomRules();
+          const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
+          const localSessionMap = {};
+          const result = PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '', mergeIgnoreListWithConfig());
+          const foundTokens = (result && result.tokenMap) ? result.tokenMap : localSessionMap;
+
+          const counts = {};
+          Object.keys(foundTokens).forEach(token => {
+            const match = String(token).trim().match(/^(?:\[|<|\{\{|__)([A-Za-z0-9_]+)_\d+(?:\]|>|\}\}|__)$/);
+            if (match) {
+              const tKey = match[1].toUpperCase();
+              counts[tKey] = (counts[tKey] || 0) + 1;
+            }
+          });
+          const summary = Object.entries(counts).map(([type, count]) => `${count} ${type}`).join(', ') || 'None';
+          const tokenCount = Object.keys(foundTokens).length;
+
+          if (dry_run) {
+            return {
+              content: [{
+                type: "text",
+                text: `DRY RUN: Would redact ${tokenCount} tokens (${summary}).\nRun again with dry_run: false to apply changes.`
+              }]
+            };
+          }
+
+          let backupLine = "No backup created (no_backup=true).";
+          if (!no_backup) {
+            const bakCreated = safeCopyBackupNoFollow(resolvedRedactPath, `${resolvedRedactPath}.bak`);
+            backupLine = bakCreated
+              ? `Backup saved to ${resolvedRedactPath}.bak`
+              : `Existing backup preserved at ${resolvedRedactPath}.bak`;
+          }
+
+          safeWriteFileNoFollow(resolvedRedactPath, result.scrubbedText, { label: "redacted file" });
+
           return {
             content: [{
               type: "text",
-              text: `DRY RUN: Would redact ${tokenCount} tokens (${summary}).\nRun again with dry_run: false to apply changes.`
+              text: `File successfully redacted.\nReplaced ${tokenCount} tokens (${summary}).\n${backupLine}`
             }]
           };
+        } catch (err) {
+          return { isError: true, content: [{ type: "text", text: `Error redacting file: ${err.message}` }] };
         }
-
-        if (!no_backup) {
-          safeCopyBackupNoFollow(resolvedRedactPath, `${resolvedRedactPath}.bak`);
-        }
-
-        safeWriteFileNoFollow(resolvedRedactPath, result.scrubbedText, { label: "redacted file" });
-
-        return {
-          content: [{
-            type: "text",
-            text: `File successfully redacted.\nReplaced ${tokenCount} tokens (${summary}).\n${!no_backup ? `Backup saved to ${resolvedRedactPath}.bak` : "No backup created (no_backup=true)."}`
-          }]
-        };
-      } catch (err) {
-        return { isError: true, content: [{ type: "text", text: `Error redacting file: ${err.message}` }] };
-      }
+      });
     }
 
     if (name === "create_default_config") {
@@ -4948,6 +5132,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       try {
         safeWriteFileNoFollow(configPath, JSON.stringify(defaultTemplate, null, 2) + '\n', { label: 'privacyscrubber.json' });
+        invalidateConfigJsonCache();
         return {
           content: [{
             type: "text",
@@ -5013,7 +5198,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         ? `Key source: env (${license.sourceDetail})`
         : (license.source === 'file'
             ? `Key source: file (${license.sourceDetail})`
-            : `Key source: none (canonical path: ${getCanonicalLicenseFilePath(process.env) || '~/.privacyscrubber/license'})`);
+            : (license.source === 'config'
+                ? `Key source: config (${license.sourceDetail})`
+                : (license.source === 'ide'
+                    ? `Key source: ide (${license.sourceDetail})`
+                    : `Key source: none (canonical path: ${getCanonicalLicenseFilePath(process.env) || '~/.privacyscrubber/license'})`)));
 
       const lines = [
         `PrivacyScrubber MCP Server v${MCP_VERSION}`,
@@ -5125,10 +5314,15 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const failedFiles = [];
       const customRules = loadCustomRules();
       const normalizedProfile = profCheck.normalizedProfile;
-      const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
+      const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
+      const baseActiveRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
+      const devActiveRules = (normalizedProfile === "general" && canElevateDev)
+        ? buildEffectiveMcpRules(customRules, "dev", args)
+        : baseActiveRules;
       const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
 
-      let totalTokensForDirectory = {};
+      const dirExclusions = mergeIgnoreListWithConfig();
+      const totalTokensForDirectory = [];
       for (const file of filesToScan) {
         const relFile = path.relative(resolvedDir, file);
         try {
@@ -5142,16 +5336,25 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const buffer = fs.readFileSync(file);
           if (buffer.indexOf(0) !== -1) continue;
           const rawContent = buffer.toString('utf8');
+          const ext = path.extname(file).toLowerCase();
+          const baseNameLower = path.basename(file).toLowerCase();
+          const isEnvOrCodeExt = MASK_PATH_CODE_EXTS.has(ext) || baseNameLower === '.env' || baseNameLower.startsWith('.env.');
+          let fileNormProfile = normalizedProfile;
+          if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(rawContent)) && (license.isPro || rawContent.length <= 5000)) {
+            fileNormProfile = "dev";
+          }
+          const fileCharLimit = (fileNormProfile !== "general" && !license.isPro) ? 5000 : 15000;
           let content = rawContent;
-          if (!license.isPro && rawContent.length > charLimit) {
-            content = cutAtWhitespaceBoundary(rawContent, charLimit);
+          if (!license.isPro && rawContent.length > fileCharLimit) {
+            content = cutAtWhitespaceBoundary(rawContent, fileCharLimit);
             truncatedFiles.push(relFile);
           }
 
           const localSessionMap = {};
-          const scrubRes = PrivacyScrubberCore.scrubText(content, activeRules, {}, normalizedProfile, localSessionMap, license.isPro ? (license.key || '') : '');
+          const fileActiveRules = fileNormProfile === "dev" ? devActiveRules : baseActiveRules;
+          const scrubRes = PrivacyScrubberCore.scrubText(content, fileActiveRules, {}, fileNormProfile, localSessionMap, license.isPro ? (license.key || '') : '', dirExclusions);
           const foundTokens = (scrubRes && scrubRes.tokenMap) ? scrubRes.tokenMap : localSessionMap;
-          Object.assign(totalTokensForDirectory, foundTokens);
+          totalTokensForDirectory.push(...Object.keys(foundTokens));
 
           if (Object.keys(foundTokens).length > 0) {
             filesWithIssues++;
@@ -5173,8 +5376,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       if (truncatedFiles.length > 0) {
         const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
+        const licWarn = formatTruncationLicenseNotice(license);
         reportLines.push(`\n### Truncated Files (${tierLabel} ${charLimit.toLocaleString()}-char per-file cap):`);
         truncatedFiles.forEach((f) => reportLines.push(`- \`${f}\`: Scanned up to ${charLimit.toLocaleString()} characters (word-boundary cut).`));
+        if (licWarn) reportLines.push('', licWarn);
         reportLines.push('', formatMcpUpsell({ tier: 'teams', medium: 'audit_dir_truncation', profile: normalizedProfile }));
       }
       if (failedFiles.length > 0) {
@@ -5522,51 +5727,52 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
       const resolvedPath = safeTarget.resolvedPath;
 
-      const symlinkTargetErr = assertRegularNonSymlinkOrAbsent(resolvedPath, 'file_path');
-      if (symlinkTargetErr) {
-        return {
-          isError: true,
-          content: [{ type: "text", text: symlinkTargetErr }]
-        };
-      }
-      const backupPath = `${resolvedPath}.bak`;
-      if (create_backup) {
-        const bakSymlinkErr = assertRegularNonSymlinkOrAbsent(backupPath, 'backup file');
-        if (bakSymlinkErr) {
+      return await withFilePathLock(resolvedPath, async () => {
+        const symlinkTargetErr = assertRegularNonSymlinkOrAbsent(resolvedPath, 'file_path');
+        if (symlinkTargetErr) {
           return {
             isError: true,
-            content: [{ type: "text", text: bakSymlinkErr }]
+            content: [{ type: "text", text: symlinkTargetErr }]
           };
         }
-      }
+        const backupPath = `${resolvedPath}.bak`;
+        if (create_backup) {
+          const bakSymlinkErr = assertRegularNonSymlinkOrAbsent(backupPath, 'backup file');
+          if (bakSymlinkErr) {
+            return {
+              isError: true,
+              content: [{ type: "text", text: bakSymlinkErr }]
+            };
+          }
+        }
 
-      const targetSession = getSessionMap(session_id);
-      const restored = PrivacyScrubberCore.unscrubText(content, targetSession);
-      const authenticContent = restored.restoredText;
+        const targetSession = getSessionMap(session_id);
+        const restored = PrivacyScrubberCore.unscrubText(content, targetSession);
+        const authenticContent = restored.restoredText;
 
-      let backupCreated = false;
-      if (create_backup && fs.existsSync(resolvedPath)) {
-        safeCopyBackupNoFollow(resolvedPath, backupPath);
-        backupCreated = true;
-      }
+        let backupCreated = false;
+        if (create_backup && fs.existsSync(resolvedPath)) {
+          backupCreated = safeCopyBackupNoFollow(resolvedPath, backupPath);
+        }
 
-      const parentDir = path.dirname(resolvedPath);
-      if (!fs.existsSync(parentDir)) {
-        fs.mkdirSync(parentDir, { recursive: true });
-      }
+        const parentDir = path.dirname(resolvedPath);
+        if (!fs.existsSync(parentDir)) {
+          fs.mkdirSync(parentDir, { recursive: true });
+        }
 
-      safeWriteFileNoFollow(resolvedPath, authenticContent, { label: 'file_path' });
+        safeWriteFileNoFollow(resolvedPath, authenticContent, { label: 'file_path' });
 
-      return {
-        content: [{
-          type: "text",
-          text: `[Zero-Trust Agentic Guard: Patch Applied Successfully]\n` +
-            `Destination: ${resolvedPath}\n` +
-            `Tokens Restored Locally: ${restored.restoredCount || 0}\n` +
-            `Backup Created: ${backupCreated ? `${resolvedPath}.bak` : 'No'}\n` +
-            `Status: File written with 100% authentic local values. Remote LLM received zero secrets.`
-        }]
-      };
+        return {
+          content: [{
+            type: "text",
+            text: `[Zero-Trust Agentic Guard: Patch Applied Successfully]\n` +
+              `Destination: ${resolvedPath}\n` +
+              `Tokens Restored Locally: ${restored.restoredCount || 0}\n` +
+              `Backup Created: ${backupCreated ? `${resolvedPath}.bak` : (create_backup && fs.existsSync(backupPath) ? `${resolvedPath}.bak (preserved)` : 'No')}\n` +
+              `Status: File written with 100% authentic local values. Remote LLM received zero secrets.`
+          }]
+        };
+      });
     }
 
     if (name === "create_agent_rules") {
@@ -5962,34 +6168,48 @@ Before reading sensitive files, running terminal commands that may print credent
         };
       }
 
-      const targetProfile = profCheck.profile;
-      const isAdvanced = profCheck.normalizedProfile !== "general";
+      let targetProfile = profCheck.profile;
+      let normalizedProfile = profCheck.normalizedProfile;
+      let totalBatchChars = 0;
+      let hasBatchDevHeuristic = false;
+      const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
+      const checkHeuristic = shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev;
+      for (let i = 0; i < chunks.length; i++) {
+        const item = chunks[i];
+        let chunkStr = '';
+        if (typeof item === 'string') {
+          chunkStr = item;
+        } else if (item && typeof item === 'object') {
+          chunkStr = String(item.text ?? item.pageContent ?? item.document ?? '');
+        }
+        totalBatchChars += chunkStr.length;
+        if (checkHeuristic && !hasBatchDevHeuristic && DEV_HEURISTIC_REGEX.test(chunkStr)) {
+          hasBatchDevHeuristic = true;
+        }
+      }
+      if (checkHeuristic && hasBatchDevHeuristic && (license.isPro || totalBatchChars <= 5000)) {
+        targetProfile = "Dev";
+        normalizedProfile = "dev";
+        mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps secrets in RAG chunks. Activated 'Dev' profile rules.${colors.reset}\n`);
+      }
+
+      const isAdvanced = normalizedProfile !== "general";
       const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
 
-      if (!license.isPro) {
-        let totalBatchChars = 0;
-        for (let i = 0; i < chunks.length; i++) {
-          const item = chunks[i];
-          if (typeof item === 'string') {
-            totalBatchChars += item.length;
-          } else if (item && typeof item === 'object') {
-            const rawText = String(item.text ?? item.pageContent ?? item.document ?? '');
-            totalBatchChars += rawText.length;
-          }
-          if (totalBatchChars > charLimit) {
-            const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
-            return {
-              isError: true,
-              content: [{
-                type: "text",
-                text: [
-                  `Error: ${tierLabel} batch budget exceeded for guard_rag_chunk (${totalBatchChars.toLocaleString()} total chars > ${charLimit.toLocaleString()} char limit for profile '${targetProfile}'). Reduce batch size or upgrade:`,
-                  formatMcpUpsell({ tier: 'sdk', medium: 'rag_batch_limit', profile: profCheck.normalizedProfile })
-                ].join('\n')
-              }]
-            };
-          }
-        }
+      if (!license.isPro && totalBatchChars > charLimit) {
+        const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
+        const licWarn = formatTruncationLicenseNotice(license);
+        return {
+          isError: true,
+          content: [{
+            type: "text",
+            text: [
+              ...(licWarn ? [licWarn] : []),
+              `Error: ${tierLabel} batch budget exceeded for guard_rag_chunk (${totalBatchChars.toLocaleString()} total chars > ${charLimit.toLocaleString()} char limit for profile '${targetProfile}'). Reduce batch size or upgrade:`,
+              formatMcpUpsell({ tier: 'sdk', medium: 'rag_batch_limit', profile: normalizedProfile })
+            ].join('\n')
+          }]
+        };
       }
 
       const limitStatus = checkFreeTierLimit(license.isPro, license.isEval);
@@ -6131,10 +6351,12 @@ Before reading sensitive files, running terminal commands that may print credent
 
       const targetSession = getSessionMap(session_id);
       let exportWasTruncated = false;
+      let exportLicense = null;
 
       // If text is provided, enforce license/quota/caps and sanitize before generating receipt
       if (typeof text === 'string' && text.trim()) {
         const license = checkLicenseStatus();
+        exportLicense = license;
         const profCheck = resolveProfileWithEntitlement(args, license, "general");
         if (!profCheck.allowed) {
           return {
@@ -6146,10 +6368,18 @@ Before reading sensitive files, running terminal commands that may print credent
         if (limitStatus.blocked) {
           return buildDailyLimitBlockedResponse(limitStatus);
         }
-        const charLimit = (profCheck.normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
-        const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, profCheck.profile, license.isEval);
+        let exportProfile = profCheck.profile;
+        let exportNormProfile = profCheck.normalizedProfile;
+        const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
+        if (shouldDetectSecrets(args) && exportNormProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+          exportProfile = "Dev";
+          exportNormProfile = "dev";
+          mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps secrets. Activated 'Dev' profile rules.${colors.reset}\n`);
+        }
+        const charLimit = (exportNormProfile !== "general" && !license.isPro) ? 5000 : 15000;
+        const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, exportProfile, license.isEval);
         exportWasTruncated = Boolean(wasTruncated);
-        performSanitization(processedText, profCheck.profile, getSessionIgnoreList(session_id), targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
+        performSanitization(processedText, exportProfile, getSessionIgnoreList(session_id), targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       }
 
       const telemetry = buildCisoAuditTelemetry(targetSession);
@@ -6187,7 +6417,8 @@ Before reading sensitive files, running terminal commands that may print credent
         effectiveFormat = format;
         outputText = formatPsr2Report({ format, receipt, telemetry, company_name: safeCompanyName, department: safeDepartment, utmSource: 'mcp_audit_export', utmMedium: format });
         if (exportWasTruncated && format === "markdown") {
-          outputText += `\n\n${formatMcpUpsell({ tier: 'teams', medium: 'export_audit_truncation' })}`;
+          const licWarn = formatTruncationLicenseNotice(exportLicense);
+          outputText += `\n\n${licWarn ? `${licWarn}\n` : ''}${formatMcpUpsell({ tier: 'teams', medium: 'export_audit_truncation' })}`;
         }
       } else {
         // Default: jsonl
@@ -6327,6 +6558,10 @@ Before reading sensitive files, running terminal commands that may print credent
         `> Receipt: ${auditReceipt} | Execution: ${executionUs}us | Entities Masked: ${entitiesMasked} | Profile: ${finalProfile}`
       ];
       if (!license.isPro && (wasTruncated || finalIsAdvanced)) {
+        if (wasTruncated) {
+          const licWarn = formatTruncationLicenseNotice(license);
+          if (licWarn) lines.push('', licWarn);
+        }
         lines.push('', formatMcpUpsell({ tier: 'teams', medium: license.isEval ? 'ztds_eval' : 'ztds_mcp', profile: canonicalProfileSlug(finalProfile) }));
       }
 
@@ -6407,13 +6642,19 @@ Before reading sensitive files, running terminal commands that may print credent
         };
       }
       const customRules = loadCustomRules();
-      const normalizedProfile = profCheck.normalizedProfile;
+      let targetProfile = profCheck.profile;
+      let normalizedProfile = profCheck.normalizedProfile;
+      const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
+      if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+        targetProfile = "Dev";
+        normalizedProfile = "dev";
+      }
       const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
       const wasTruncated = !license.isPro && text.length > charLimit;
       const auditInput = wasTruncated ? cutAtWhitespaceBoundary(text, charLimit) : text;
       const dryRunMap = {};
       const activeRules = buildEffectiveMcpRules(customRules, normalizedProfile, args);
-      const result = PrivacyScrubberCore.scrubText(auditInput, activeRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '');
+      const result = PrivacyScrubberCore.scrubText(auditInput, activeRules, {}, normalizedProfile, dryRunMap, license.isPro ? (license.key || '') : '', mergeIgnoreListWithConfig());
       const telemetry = buildCisoAuditTelemetry(result.tokenMap || {}, { licenseTier: license.type || "FREE" });
       const totalEntitiesFound = telemetry.totalCount || Object.keys(result.tokenMap || {}).length;
       const limitStatus = chargePassThroughIfDetected(license, totalEntitiesFound);
@@ -6429,14 +6670,19 @@ Before reading sensitive files, running terminal commands that may print credent
         invariant3_ramIsolation: true,
         invariant4_subprocessorExclusion: true
       };
+      const ztdsLicWarn = wasTruncated ? formatTruncationLicenseNotice(license) : '';
       const auditPayload = {
         riskLevel,
         totalEntitiesFound,
         breakdown,
         contentHash,
-        profile: profCheck.profile,
+        profile: targetProfile,
         wasTruncated,
-        ...(wasTruncated ? { processedChars: auditInput.length, totalChars: text.length, upgradeNotice: formatMcpUpsell({ tier: 'teams', medium: 'ztds_audit_truncation', profile: normalizedProfile }) } : {}),
+        ...(wasTruncated ? {
+          processedChars: auditInput.length,
+          totalChars: text.length,
+          upgradeNotice: `${ztdsLicWarn ? `${ztdsLicWarn}\n` : ''}${formatMcpUpsell({ tier: 'teams', medium: 'ztds_audit_truncation', profile: normalizedProfile })}`
+        } : {}),
         rfcCompliance
       };
       return {
@@ -6529,7 +6775,7 @@ Before reading sensitive files, running terminal commands that may print credent
 function getSessionMetricsSummary() {
   const counts = {};
   Object.keys(activeTokenMap).forEach(token => {
-    const match = token.match(/^\[([A-Z_]+)_\d+\]$/);
+    const match = token.match(/^\[([A-Z0-9_]+)_\d+\]$/);
     if (match) {
       const type = match[1];
       counts[type] = (counts[type] || 0) + 1;
@@ -6562,6 +6808,26 @@ function loadCustomRules() {
     configPath: resolveConfigPath(),
     logFn: mcpLog
   });
+}
+
+function loadConfigExclusions() {
+  return loadConfigExclusionsFromDisk({
+    configPath: resolveConfigPath(),
+    logFn: mcpLog
+  });
+}
+
+function mergeIgnoreListWithConfig(ignoreList = null) {
+  const diskExclusions = loadConfigExclusions();
+  const hasIgnore = ignoreList && (ignoreList instanceof Set || Array.isArray(ignoreList));
+  if (!hasIgnore && diskExclusions.length === 0) return null;
+  const merged = new Set(diskExclusions);
+  if (hasIgnore) {
+    for (const item of ignoreList) {
+      if (typeof item === 'string' && item.trim()) merged.add(item.trim());
+    }
+  }
+  return merged.size > 0 ? merged : null;
 }
 
 function neutralizePreExistingTokens(text) {
@@ -6620,7 +6886,7 @@ export function performSanitization(text, profile, ignoreList = null, customToke
       }
     }
   }
-  const result = PrivacyScrubberCore.scrubText(inputText, activeRules, {}, normalizedProfile, seededTargetMap, license.isPro ? (license.key || '') : '', ignoreList, null, false, scrubOptions);
+  const result = PrivacyScrubberCore.scrubText(inputText, activeRules, {}, normalizedProfile, seededTargetMap, license.isPro ? (license.key || '') : '', mergeIgnoreListWithConfig(ignoreList), null, false, scrubOptions);
 
   const newTokens = {};
   // Update our volatile map with new matches

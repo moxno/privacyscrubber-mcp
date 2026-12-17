@@ -1234,10 +1234,16 @@ export async function runStatus(rawArgs = [], opts = {}) {
   const lm = loadLicenseManager();
   const targets = getSupportedTargets(opts.workspaceDir || null);
   const ideHits = scanIdeConfiguredLicenseKeys(targets);
-  let lic = evaluateLicenseStatus({ lm, env: process.env });
+  let lic = evaluateLicenseStatus({ lm, options: { cwd: opts.workspaceDir || process.cwd() }, env: process.env });
   let effectiveSource = lic.source === 'env'
     ? `env:${lic.sourceDetail}`
-    : (lic.source === 'file' ? `file:${lic.sourceDetail}` : 'none');
+    : (lic.source === 'file'
+        ? `file:${lic.sourceDetail}`
+        : (lic.source === 'config'
+            ? `config:${lic.sourceDetail}`
+            : (lic.source === 'ide'
+                ? `ide:${ideHits.length > 0 ? ideHits.map((h) => h.id).join(',') : lic.sourceDetail}`
+                : 'none')));
 
   if (lic.source === 'none' && ideHits.length > 0) {
     const firstIde = ideHits[0];
@@ -1361,14 +1367,20 @@ export async function runDoctor(opts = {}) {
     ? '.env denied (exit 2) and .env.example allowed (exit 0)'
     : `.env denied=${envDenied} (code=${denyCase.code}), .env.example allowed=${exampleAllowed} (code=${allowCase.code})`;
 
-  // 5. Configured IDE targets + license status (env -> ~/.privacyscrubber/license -> IDE JSON/TOML)
+  // 5. Configured IDE targets + license status (env -> ~/.privacyscrubber/license -> privacyscrubber.json -> IDE JSON/TOML)
   const targets = getSupportedTargets(options.workspaceDir || null);
   const ideLicenseHits = scanIdeConfiguredLicenseKeys(targets);
   const lm = loadLicenseManager();
-  let licEval = evaluateLicenseStatus({ lm, env: process.env });
+  let licEval = evaluateLicenseStatus({ lm, options: { cwd: options.workspaceDir || process.cwd() }, env: process.env });
   let licSourceLabel = licEval.source === 'env'
     ? `env:${licEval.sourceDetail}`
-    : (licEval.source === 'file' ? `file:${licEval.sourceDetail}` : null);
+    : (licEval.source === 'file'
+        ? `file:${licEval.sourceDetail}`
+        : (licEval.source === 'config'
+            ? `config:${licEval.sourceDetail}`
+            : (licEval.source === 'ide'
+                ? `IDE config (${ideLicenseHits.length > 0 ? ideLicenseHits.map((h) => h.id).join(', ') : licEval.sourceDetail})`
+                : null)));
   if (licEval.source === 'none' && ideLicenseHits.length > 0) {
     licEval = evaluateLicenseStatus({ lm, options: { licenseKey: ideLicenseHits[0].key }, env: process.env });
     licSourceLabel = `IDE config (${ideLicenseHits.map((h) => h.id).join(', ')})`;
