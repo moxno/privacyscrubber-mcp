@@ -54,6 +54,7 @@ const {
   loadCustomRulesFromDisk,
   loadConfigExclusionsFromDisk,
   invalidateConfigJsonCache,
+  invalidateLicenseFileCache,
   decodeEmlOrRtfContent,
   looksLikePlaceholderKey: sharedLooksLikePlaceholderKey,
   getCanonicalLicenseFilePath
@@ -4455,6 +4456,7 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   ensureEngineInitialized();
   invalidateConfigJsonCache({ onlyMissing: true });
+  invalidateLicenseFileCache({ onlyMissing: true });
   let { name, arguments: args } = request.params;
   if (Object.prototype.hasOwnProperty.call(TOOL_NAME_ALIASES, name)) {
     name = TOOL_NAME_ALIASES[name];
