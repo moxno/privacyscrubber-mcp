@@ -55,7 +55,7 @@ if (isWrapFlag) {
 
 if (psArgs.includes("--version") || psArgs.includes("-v")) {
   const pkgPath = path.resolve(__dirname, './package.json');
-  let version = '2.5.9';
+  let version = '2.5.10';
   try { version = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version; } catch (_) {}
   console.log(`ps-guard / pii-masking-run v${version} (PrivacyScrubber MCP)`);
   process.exit(0);

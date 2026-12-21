@@ -15,7 +15,7 @@ import sys
 import time
 from datetime import datetime, timezone
 
-VERSION = "2.5.9"
+VERSION = "2.5.10"
 LICENSE_FILE_MAX_BYTES = 16384
 
 PRO_ELIGIBLE_TIERS = {

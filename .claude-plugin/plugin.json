@@ -1,6 +1,6 @@
 {
   "name": "privacyscrubber",
-  "version": "2.5.9",
+  "version": "2.5.10",
   "description": "Zero-Trust Data Sanitization (ZTDS) local firewall for Claude Code. Masks PII, PHI, and .env/API secrets in local device memory before model context egress and restores locally.",
   "author": {
     "name": "Ilya Sibiryakov (BrandMeWeb)",

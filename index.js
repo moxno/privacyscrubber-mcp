@@ -407,8 +407,18 @@ function zeroizeSessionEntry(sess) {
 
 let defaultSessionRef = null;
 
+function normalizeSessionIdParam(raw, paramName = 'session_id') {
+  if (raw === undefined || raw === null) {
+    return { ok: true, sessionId: 'default' };
+  }
+  if (typeof raw !== 'string') {
+    return { ok: false, error: `Error: '${paramName}' must be a string when provided.` };
+  }
+  return { ok: true, sessionId: raw.trim() || 'default' };
+}
+
 function getSession(sessionId = 'default') {
-  const sid = (sessionId || 'default').toString().trim() || 'default';
+  const sid = (typeof sessionId === 'string' && sessionId.trim()) ? sessionId.trim() : 'default';
   let session = agentSessions.get(sid);
   const now = Date.now();
   const timeoutMs = parseInt(process.env.ZTDS_SESSION_TIMEOUT_MS || '0', 10);
@@ -438,7 +448,7 @@ function getSession(sessionId = 'default') {
       defaultSessionRef.lastActive = now;
       session = defaultSessionRef;
     } else {
-      session = { map: {}, ignoreList: new Set(), streamDetokenizer: null, createdAt: now, lastActive: now };
+      session = { map: Object.create(null), ignoreList: new Set(), streamDetokenizer: null, createdAt: now, lastActive: now };
       if (sid === 'default') defaultSessionRef = session;
     }
     agentSessions.set(sid, session);
@@ -4611,7 +4621,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     if (name === "sanitize_text") {
       const { text, ignore_list, compact = false, verbose_receipt = false, session_id } = args || {};
-      const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: sidCheck.error }]
+        };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       const currentSession = getSessionMap(normalizedSessionId);
       const currentIgnoreList = getSessionIgnoreList(normalizedSessionId);
 
@@ -4835,11 +4852,18 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           content: [{ type: "text", text: "Error: Missing required parameter 'token'. Provide the token to mark as false positive (e.g., '[NAME_1]')." }]
         };
       }
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: sidCheck.error }]
+        };
+      }
 
-      const currentSession = getSessionMap(session_id);
-      const currentIgnoreList = getSessionIgnoreList(session_id);
+      const currentSession = getSessionMap(sidCheck.sessionId);
+      const currentIgnoreList = getSessionIgnoreList(sidCheck.sessionId);
 
-      const original = currentSession[token];
+      const original = Object.prototype.hasOwnProperty.call(currentSession, token) ? currentSession[token] : undefined;
       if (!original) {
         return {
           isError: true,
@@ -5779,6 +5803,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     if (name === "create_agent_rules") {
       const { agent_types = ["all"], workspace_dir } = args || {};
+      if (!Array.isArray(agent_types) || agent_types.length === 0 || !agent_types.every(t => typeof t === "string" && t.trim())) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: "Error: Parameter 'agent_types' must be a non-empty array of strings." }]
+        };
+      }
       let targetDir = process.cwd();
       if (workspace_dir) {
         const safeWorkspace = resolveWorkspaceSafePath(workspace_dir, "workspace_dir");
@@ -6516,7 +6546,14 @@ Before reading sensitive files, running terminal commands that may print credent
           content: [{ type: "text", text: `Error: Parameter 'text' must be a string, got '${typeof text}'.` }]
         };
       }
-      const sid = (sessionId || "default").toString().trim() || "default";
+      const sidCheck = normalizeSessionIdParam(sessionId, "sessionId");
+      if (!sidCheck.ok) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: sidCheck.error }]
+        };
+      }
+      const sid = sidCheck.sessionId;
       const license = checkLicenseStatus();
       const profCheck = resolveProfileWithEntitlement(args, license, "General");
       if (!profCheck.allowed) {
@@ -6590,7 +6627,14 @@ Before reading sensitive files, running terminal commands that may print credent
           content: [{ type: "text", text: `Error: Parameter 'text' must be a string, got '${typeof text}'.` }]
         };
       }
-      const sid = (sessionId || "default").toString().trim() || "default";
+      const sidCheck = normalizeSessionIdParam(sessionId, "sessionId");
+      if (!sidCheck.ok) {
+        return {
+          isError: true,
+          content: [{ type: "text", text: sidCheck.error }]
+        };
+      }
+      const sid = sidCheck.sessionId;
       const sess = agentSessions.get(sid);
       const timeoutMs = parseInt(process.env.ZTDS_SESSION_TIMEOUT_MS || "0", 10);
       if (sess && timeoutMs > 0 && (Date.now() - (sess.lastActive || Date.now())) > timeoutMs) {
@@ -6738,6 +6782,12 @@ Before reading sensitive files, running terminal commands that may print credent
     }
 
     if (name === "ztds_reset_session") {
+      if (args && args.sessionId !== undefined && args.sessionId !== null && typeof args.sessionId !== "string") {
+        return {
+          content: [{ type: "text", text: "Error: 'sessionId' must be a string when provided." }],
+          isError: true
+        };
+      }
       const sidArg = args && typeof args.sessionId === "string" ? args.sessionId.trim() : "";
       if (sidArg) {
         const sess = agentSessions.get(sidArg);

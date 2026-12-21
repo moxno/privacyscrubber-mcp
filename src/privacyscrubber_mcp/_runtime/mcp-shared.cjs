@@ -92,7 +92,14 @@ function getLicenseCandidateFiles(env = process.env) {
   return out;
 }
 
-function invalidateLicenseFileCache() {
+function invalidateLicenseFileCache(opts = {}) {
+  if (opts && opts.onlyMissing) {
+    for (const [k, v] of _licenseFileCache.entries()) {
+      if (v && v.enoentUntil) _licenseFileCache.delete(k);
+    }
+    _ideLicenseScanCache.clear();
+    return;
+  }
   _licenseFileCache.clear();
   _ideLicenseScanCache.clear();
   _configJsonCache.clear();

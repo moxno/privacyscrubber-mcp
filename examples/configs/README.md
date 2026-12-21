@@ -53,7 +53,7 @@ Plans: [privacyscrubber.com/pricing](https://privacyscrubber.com/pricing/?utm_so
 
 ## Specialized Profiles & Sector Aliases
 
-When calling `mask_text` (or the older names `sanitize_text` / `scrub_text`), you can specify any of the 30 specialized industry profiles or sector aliases via the `profile` or `sector` argument without manual server reconfiguration:
+When calling `mask_text` (or the older names `sanitize_text` / `scrub_text`), you can specify any of the 29 specialized industry profiles (30 total including `General`) or sector aliases via the `profile` or `sector` argument without manual server reconfiguration:
 
 - **Medical & Healthcare (HIPAA):** `{ "sector": "medical" }` or `{ "profile": "medical" }` (masks MRNs, NPIs, PHI)
 - **Finance & Banking (PCI DSS / SOX):** `{ "sector": "finance" }` or `{ "sector": "fintech" }`
