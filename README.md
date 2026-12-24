@@ -281,6 +281,8 @@ See [SECURITY_MODEL.md](./SECURITY_MODEL.md) and [SECURITY.md](./SECURITY.md).
 
 ## Standards, research and citations
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-moxno-privacyscrubber-mcp-be510857/badge.svg)](https://www.tensorblock.co/mcp/servers/github-moxno-privacyscrubber-mcp-be510857)
+
 [![NPM Version](https://img.shields.io/npm/v/@privacyscrubber/mcp-server?color=blue)](https://www.npmjs.com/package/@privacyscrubber/mcp-server)
 [![NPM Downloads](https://img.shields.io/npm/dm/@privacyscrubber/mcp-server?color=3b82f6)](https://www.npmjs.com/package/@privacyscrubber/mcp-server)
 [![PyPI Version](https://img.shields.io/pypi/v/privacyscrubber-mcp.svg?color=blue)](https://pypi.org/project/privacyscrubber-mcp/)
