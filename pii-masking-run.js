@@ -974,9 +974,13 @@ function buildCisoAuditTelemetry(currentTokenMap = {}, extraStats = {}) {
   let totalCount = 0;
   if (currentTokenMap && typeof currentTokenMap === 'object') {
     const keys = Array.isArray(currentTokenMap) ? currentTokenMap : Object.keys(currentTokenMap);
+    const seenNormalized = new Set();
     for (const t of keys) {
       const tokenStr = typeof t === 'string' ? t : (t && (t.token || t.mask)) ? String(t.token || t.mask) : '';
       if (!tokenStr) continue;
+      const normKey = tokenStr.replace(/^\[|\]$/g, '').trim().toUpperCase();
+      if (seenNormalized.has(normKey)) continue;
+      seenNormalized.add(normKey);
       const match = tokenStr.match(/\[([A-Za-z0-9_]+)_\d+\]/);
       const rawBase = match ? match[1] : tokenStr.replace(/\[|\]|<|>|\{|\}|__/g, '').replace(/_[0-9]+$/, '');
       const baseType = (rawBase.replace(/[^A-Za-z0-9_]/g, '') || 'CUSTOM').toUpperCase();
@@ -1092,7 +1096,7 @@ function buildCisoAuditTelemetry(currentTokenMap = {}, extraStats = {}) {
   };
 
   const rawLicenseTier = String((extraStats && extraStats.licenseTier) || (typeof startupLicense !== 'undefined' && startupLicense && startupLicense.type) || 'FREE').trim().toUpperCase();
-  const isOrganizationalScope = ['TEAMS', 'SDK', 'SDK_INTERNAL', 'SDK_OEM', 'OEM', 'ENTERPRISE', 'ENT', 'ENTERPRISE_AIRGAP'].includes(rawLicenseTier);
+  const isOrganizationalScope = ['TEAMS', 'SDK', 'SDK_INTERNAL', 'SDK_OEM', 'OEM', 'ENTERPRISE', 'ENT', 'ENTERPRISE_AIRGAP', 'ENTERPRISE_AIRGAPPED', 'GLOBAL_SITE'].includes(rawLicenseTier);
   const isProSolo = rawLicenseTier === 'PRO';
   const auditScope = isOrganizationalScope ? {
     tier: rawLicenseTier,

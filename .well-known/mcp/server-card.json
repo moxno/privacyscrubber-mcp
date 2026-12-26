@@ -20,9 +20,9 @@
     "conformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-WEB-D0EA62",
     "mcpConformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-MCP--D69F04",
     "pricing": {
-      "free": "$0 (15,000 chars General / 5,000 chars across 30 Specialized Profiles)",
+      "free": "$0 (15,000 chars/day General / 5,000 chars/day across 29 specialized profiles; 30 industry profiles total on Web/Extension; local session quota on SDK/MCP)",
       "pro": "$15/mo or $110 Lifetime",
-      "teams": "$99/mo flat (unlimited company seats)",
+      "teams": "$99/mo flat or $1,000/yr (unlimited company seats)",
       "developerSdk": "$299/mo or $2,990/yr (unlimited backend nodes)"
     }
   },
@@ -472,6 +472,10 @@
           "session_id": {
             "type": "string",
             "description": "Optional session ID for multi-agent isolation. Defaults to 'default'."
+          },
+          "detect_secrets": {
+            "type": "boolean",
+            "description": "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
           }
         },
         "required": [
@@ -542,6 +546,10 @@
           "staged": {
             "type": "boolean",
             "description": "If true, runs 'git diff --cached'. If false, runs 'git diff'. Defaults to false."
+          },
+          "timeout_ms": {
+            "type": "number",
+            "description": "Git command execution timeout in milliseconds. Defaults to 15000 (15s)."
           },
           "cwd": {
             "type": "string",
@@ -888,7 +896,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -1108,7 +1116,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -1197,7 +1205,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",

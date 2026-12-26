@@ -1558,9 +1558,16 @@ function buildCisoAuditTelemetry(currentTokenMap = {}, extraStats = {}) {
 
     if (currentTokenMap && typeof currentTokenMap === 'object') {
         const keys = Array.isArray(currentTokenMap) ? currentTokenMap : Object.keys(currentTokenMap);
+        const dedup = !(extraStats && extraStats.deduplicateTokens === false);
+        const seenNormalized = dedup ? new Set() : null;
         for (const t of keys) {
             const tokenStr = typeof t === 'string' ? t : (t && (t.token || t.mask)) ? String(t.token || t.mask) : '';
             if (!tokenStr) continue;
+            if (seenNormalized) {
+                const normKey = tokenStr.replace(/^\[|\]$/g, '').trim().toUpperCase();
+                if (seenNormalized.has(normKey)) continue;
+                seenNormalized.add(normKey);
+            }
             const match = tokenStr.match(/\[([A-Za-z0-9_]+)_\d+\]/);
             const rawBase = match ? match[1] : tokenStr.replace(/\[|\]|<|>|\{|\}|__/g, '').replace(/_[0-9]+$/, '');
             const baseType = (rawBase.replace(/[^A-Za-z0-9_]/g, '') || 'CUSTOM').toUpperCase();
@@ -1683,7 +1690,7 @@ function buildCisoAuditTelemetry(currentTokenMap = {}, extraStats = {}) {
     ];
 
     const rawLicenseTier = String(extraStats?.licenseTier || '').trim().toUpperCase();
-    const isOrganizationalScope = ['TEAMS', 'SDK', 'SDK_INTERNAL', 'SDK_OEM', 'OEM', 'ENTERPRISE', 'ENT', 'ENTERPRISE_AIRGAP'].includes(rawLicenseTier);
+    const isOrganizationalScope = ['TEAMS', 'SDK', 'SDK_INTERNAL', 'SDK_OEM', 'OEM', 'ENTERPRISE', 'ENT', 'ENTERPRISE_AIRGAP', 'ENTERPRISE_AIRGAPPED', 'GLOBAL_SITE'].includes(rawLicenseTier);
     const isProSolo = rawLicenseTier === 'PRO';
     const auditScope = isOrganizationalScope ? {
         tier: rawLicenseTier,
@@ -2678,6 +2685,10 @@ const ALL_TOOLS = [
               type: "boolean",
               description: "Optional. Detailed multi-line audit receipt breakdown."
             },
+            detect_secrets: {
+              type: "boolean",
+              description: "Optional. Detect API keys, cloud credentials, and secrets across all profiles (default: true). Set false to skip secret patterns."
+            },
             unmask: {
               type: "boolean",
               description: "Optional. Substitute session tokens into command before local execution (requires server started with --allow-exec-unmask)."
@@ -2767,6 +2778,10 @@ const ALL_TOOLS = [
             verbose_receipt: {
               type: "boolean",
               description: "Optional. Detailed multi-line audit receipt breakdown."
+            },
+            timeout_ms: {
+              type: "number",
+              description: "Git command execution timeout in milliseconds. Defaults to 15000 (15s)."
             },
             detect_secrets: {
               type: "boolean",
@@ -4287,7 +4302,11 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
   if (!profCheck.allowed) {
     return { isError: true, content: [{ type: "text", text: profCheck.error }] };
   }
-  const sessionId = (typeof args?.session_id === "string" && args.session_id.trim()) ? args.session_id.trim() : "default";
+  const sidCheck = normalizeSessionIdParam(args?.session_id, "session_id");
+  if (!sidCheck.ok) {
+    return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+  }
+  const sessionId = sidCheck.sessionId;
   const requestedMax = Number(args?.max_files);
   const maxFiles = Number.isFinite(requestedMax) && requestedMax > 0
     ? Math.min(Math.floor(requestedMax), MASK_PATH_HARD_MAX_FILES)
@@ -4706,7 +4725,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     if (name === "reveal_text") {
       const { text, stream = false, flush = false, session_id } = args || {};
-      const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
 
       if (stream) {
         if (text === undefined || text === null) {
@@ -4796,7 +4819,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
     if (name === "stream_reveal_text") {
       const { chunk, flush = false, reset = false, session_id } = args || {};
-      const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       if (chunk === undefined || chunk === null) {
         if (flush) {
           const detok = getStreamDetokenizer(normalizedSessionId);
@@ -4904,7 +4931,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
       const targetProfile = profCheck.profile;
       const { compact = false, verbose_receipt = false, session_id } = args || {};
-      const normalizedSessionId = (typeof session_id === "string" && session_id.trim()) ? session_id.trim() : "default";
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       const safeTarget = resolveWorkspaceSafePath(rawPath, "file_path");
       if (!safeTarget.ok) {
         return { isError: true, content: [{ type: "text", text: safeTarget.error }] };
@@ -5287,6 +5318,19 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       if (!directory_path) {
         return { isError: true, content: [{ type: "text", text: "Error: Missing required parameter 'directory_path'." }] };
       }
+      let normalizedExtensions = null;
+      if (extensions !== undefined && extensions !== null) {
+        if (typeof extensions === "string") {
+          normalizedExtensions = extensions.split(",").map(e => e.trim().toLowerCase()).filter(Boolean);
+        } else if (Array.isArray(extensions)) {
+          if (extensions.some(e => typeof e !== "string")) {
+            return { isError: true, content: [{ type: "text", text: "Error: Parameter 'extensions' must be an array of strings." }] };
+          }
+          normalizedExtensions = extensions.map(e => e.trim().toLowerCase()).filter(Boolean);
+        } else {
+          return { isError: true, content: [{ type: "text", text: "Error: Parameter 'extensions' must be an array of file extension strings (e.g. ['.js', '.ts'])." }] };
+        }
+      }
       const safeDir = resolveWorkspaceSafePath(directory_path, "directory_path");
       if (!safeDir.ok) {
         return { isError: true, content: [{ type: "text", text: safeDir.error }] };
@@ -5320,11 +5364,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           if (entry.isDirectory()) {
             if (!ignoreDirs.includes(entry.name)) await walkDir(safeChild.resolvedPath);
           } else if (entry.isFile()) {
-            if (extensions && extensions.length > 0) {
+            if (normalizedExtensions && normalizedExtensions.length > 0) {
               const lowerName = entry.name.toLowerCase();
               const ext = path.extname(lowerName);
-              const normExts = extensions.map(e => String(e).toLowerCase());
-              const matched = (ext && normExts.includes(ext)) || normExts.some(e => lowerName === e || lowerName.startsWith(e + '.'));
+              const matched = (ext && normalizedExtensions.includes(ext)) || normalizedExtensions.some(e => lowerName === e || lowerName.startsWith(e + '.'));
               if (!matched) continue;
             }
             filesToScan.push(safeChild.resolvedPath);
@@ -5419,7 +5462,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         reportLines.push(`Partial scan completed (${truncatedFiles.length} truncated, ${failedFiles.length} failed). Not verified clean.`);
       }
 
-      const telemetry = buildCisoAuditTelemetry(totalTokensForDirectory);
+      const telemetry = buildCisoAuditTelemetry(totalTokensForDirectory, { deduplicateTokens: false });
       const receiptMd = formatAuditReceipt(telemetry, false, truncatedFiles.length > 0, charLimit, Boolean(args?.verbose_receipt));
       
       return {
@@ -5429,8 +5472,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "generate_compliance_report") {
-      const { format = "markdown", company_name = "PrivacyScrubber Client", department = "SecOps / Compliance", session_id = "default" } = args || {};
-      const targetSession = getSessionMap(session_id);
+      const { format = "markdown", company_name = "PrivacyScrubber Client", department = "SecOps / Compliance", session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const targetSession = getSessionMap(sidCheck.sessionId);
       const telemetry = buildCisoAuditTelemetry(targetSession);
       
       const receipt = buildPsr2Receipt(targetSession);
@@ -5440,7 +5487,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "guard_exec") {
-      const { command, cwd, timeout_ms = 15000, verbose_receipt = false, session_id = "default" } = args || {};
+      const { command, cwd, timeout_ms = 15000, verbose_receipt = false, session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       if (!command || typeof command !== "string") {
         return {
           isError: true,
@@ -5453,8 +5505,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return { isError: true, content: [{ type: "text", text: profCheck.error }] };
       }
 
-      const targetSession = getSessionMap(session_id);
-      const targetIgnoreList = getSessionIgnoreList(session_id);
+      const targetSession = getSessionMap(normalizedSessionId);
+      const targetIgnoreList = getSessionIgnoreList(normalizedSessionId);
       if (args?.unmask === true && !allowExecUnmask) {
         return {
           isError: true,
@@ -5546,7 +5598,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "guard_read_file") {
-      const { file_path, max_lines = 500, verbose_receipt = false, session_id = "default" } = args || {};
+      const { file_path, max_lines = 500, verbose_receipt = false, session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       if (!file_path || typeof file_path !== "string") {
         return {
           isError: true,
@@ -5637,8 +5694,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
 
       const { processedText, wasTruncated: wasCharTruncated, truncation: readTruncation } = truncateIfFree(capped, license.isPro, charLimit, targetProfile, license.isEval);
-      const currentSession = getSessionMap(session_id);
-      const currentIgnoreList = getSessionIgnoreList(session_id);
+      const currentSession = getSessionMap(normalizedSessionId);
+      const currentIgnoreList = getSessionIgnoreList(normalizedSessionId);
       const { scrubbedText, newTokens } = performSanitization(processedText, targetProfile, currentIgnoreList, currentSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, currentSession);
 
@@ -5664,9 +5721,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "guard_git_diff") {
-      const { staged = false, cwd, verbose_receipt = false, session_id = "default" } = args || {};
-      const targetSession = getSessionMap(session_id);
-      const targetIgnoreList = getSessionIgnoreList(session_id);
+      const { staged = false, cwd, timeout_ms = 15000, verbose_receipt = false, session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
+      const targetSession = getSessionMap(normalizedSessionId);
+      const targetIgnoreList = getSessionIgnoreList(normalizedSessionId);
       let repoCwd = process.cwd();
       if (cwd) {
         const safeCwd = resolveWorkspaceSafePath(cwd, "cwd");
@@ -5682,11 +5744,19 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       const gitCmd = staged ? "git diff --cached" : "git diff";
+      const parsedTimeout = Number(timeout_ms);
+      const safeTimeout = Number.isFinite(parsedTimeout) ? Math.min(Math.max(parsedTimeout, 1000), 60000) : 15000;
       let diffOutput = '';
       try {
-        diffOutput = execSync(gitCmd, { cwd: repoCwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+        diffOutput = execSync(gitCmd, {
+          cwd: repoCwd,
+          encoding: 'utf8',
+          timeout: safeTimeout,
+          maxBuffer: 10 * 1024 * 1024,
+          stdio: ['pipe', 'pipe', 'pipe']
+        });
       } catch (err) {
-        if (err.code === 'ENOBUFS' && err.stdout) {
+        if ((err.code === 'ENOBUFS' || err.signal === 'SIGTERM' || err.killed) && err.stdout) {
           diffOutput = err.stdout.toString('utf8');
         } else {
           return {
@@ -5705,6 +5775,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const targetProfile = profCheck.profile;
       const isAdvanced = profCheck.normalizedProfile !== "general";
       const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
+      const MAX_LICENSED_GIT_DIFF_CHARS = 250000;
+      const totalDiffChars = diffOutput.length;
+      const wasLicensedDiffCapped = license.isPro && totalDiffChars > MAX_LICENSED_GIT_DIFF_CHARS;
+      if (wasLicensedDiffCapped) {
+        diffOutput = diffOutput.slice(0, MAX_LICENSED_GIT_DIFF_CHARS);
+      }
 
       const { processedText, wasTruncated, truncation } = truncateIfFree(diffOutput, license.isPro, charLimit, targetProfile, license.isEval);
       const { scrubbedText, newTokens } = performSanitization(processedText, targetProfile, targetIgnoreList, targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
@@ -5716,12 +5792,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       if (diffLimitStatus.blocked) {
         return buildDailyLimitBlockedResponse(diffLimitStatus);
       }
-      const receiptMd = formatAuditReceipt(telemetry, false, truncation || wasTruncated, charLimit, verbose_receipt);
+      const isFreeDiffTruncated = !license.isPro && (truncation || wasTruncated);
+      const receiptMd = formatAuditReceipt(telemetry, false, isFreeDiffTruncated, charLimit, verbose_receipt, license);
+      const capNotice = wasLicensedDiffCapped
+        ? `\n\n[Note: Git diff output capped at ${MAX_LICENSED_GIT_DIFF_CHARS.toLocaleString()} of ${totalDiffChars.toLocaleString()} chars to stay within MCP stdio frame limits. Pass staged:true or inspect specific files via guard_read_file.]`
+        : '';
 
       const responseText = `[Zero-Trust Agentic Guard: Git Diff (${staged ? 'Staged' : 'Unstaged'})]\n` +
         `Tokens Redacted: ${Object.keys(presentTokens).length}\n\n` +
         `--- SANITIZED DIFF ---\n` +
-        scrubbedText + '\n\n' +
+        scrubbedText + capNotice + '\n\n' +
         receiptMd;
 
       return {
@@ -5730,7 +5810,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "guard_apply_patch") {
-      const { file_path, content, create_backup = true, session_id = "default" } = args || {};
+      const { file_path, content, create_backup = true, session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       if (!file_path || typeof file_path !== "string") {
         return {
           isError: true,
@@ -5772,7 +5857,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           }
         }
 
-        const targetSession = getSessionMap(session_id);
+        const targetSession = getSessionMap(normalizedSessionId);
         const restored = PrivacyScrubberCore.unscrubText(content, targetSession);
         const authenticContent = restored.restoredText;
 
@@ -5977,7 +6062,12 @@ Before reading sensitive files, running terminal commands that may print credent
         };
       }
       const targetArgs = (args?.tool_args !== undefined) ? args.tool_args : args?.args;
-      const { session_id = "default" } = args || {};
+      const { session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       if (targetArgs === undefined || targetArgs === null) {
         return {
           isError: true,
@@ -5985,7 +6075,7 @@ Before reading sensitive files, running terminal commands that may print credent
         };
       }
 
-      const targetSession = getSessionMap(session_id);
+      const targetSession = getSessionMap(normalizedSessionId);
       const seenUnmask = new WeakMap();
 
       function unmaskRecursive(val) {
@@ -6042,7 +6132,7 @@ Before reading sensitive files, running terminal commands that may print credent
       const unmaskPayload = {
         status: "success",
         success: true,
-        session_id,
+        session_id: normalizedSessionId,
         tokens_restored: tokensRestored,
         unmasked_count: tokensRestored,
         unmasked_args: unmasked
@@ -6059,10 +6149,14 @@ Before reading sensitive files, running terminal commands that may print credent
 
     if (name === "guard_session_info") {
       const { session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
       const memUsage = process.memoryUsage();
 
-      if (session_id) {
-        const sid = session_id.toString().trim();
+      if (session_id !== undefined && session_id !== null) {
+        const sid = sidCheck.sessionId;
         const session = agentSessions.get(sid);
         if (!session) {
           return {
@@ -6157,7 +6251,11 @@ Before reading sensitive files, running terminal commands that may print credent
         };
       }
 
-      const sid = (session_id || 'default').toString().trim() || 'default';
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const sid = sidCheck.sessionId;
       const sess = agentSessions.get(sid);
       const existed = Boolean(sess);
       if (sess) {
@@ -6183,7 +6281,12 @@ Before reading sensitive files, running terminal commands that may print credent
     }
 
     if (name === "guard_rag_chunk") {
-      const { chunks, verbose_receipt = false, session_id = "default" } = args || {};
+      const { chunks, verbose_receipt = false, session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       if (!Array.isArray(chunks)) {
         return {
           isError: true,
@@ -6249,8 +6352,8 @@ Before reading sensitive files, running terminal commands that may print credent
         return buildDailyLimitBlockedResponse(limitStatus);
       }
 
-      const targetSession = getSessionMap(session_id);
-      const targetIgnoreList = getSessionIgnoreList(session_id);
+      const targetSession = getSessionMap(normalizedSessionId);
+      const targetIgnoreList = getSessionIgnoreList(normalizedSessionId);
       const ragSanOpts = {
         escapeExistingTokens: true,
         detect_secrets: args?.detect_secrets,
@@ -6293,7 +6396,7 @@ Before reading sensitive files, running terminal commands that may print credent
       const auditReceipt = formatAuditReceipt(telemetry, false, false, charLimit, verbose_receipt);
       const ragChunkPayload = {
         status: "success",
-        session_id,
+        session_id: normalizedSessionId,
         profile: targetProfile,
         total_chunks: chunks.length,
         tokens_redacted_in_batch: totalTokensRedacted,
@@ -6312,7 +6415,12 @@ Before reading sensitive files, running terminal commands that may print credent
     }
 
     if (name === "guard_rag_restore") {
-      const { results, session_id = "default" } = args || {};
+      const { results, session_id } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
       if (!Array.isArray(results)) {
         return {
           isError: true,
@@ -6320,7 +6428,7 @@ Before reading sensitive files, running terminal commands that may print credent
         };
       }
 
-      const targetSession = getSessionMap(session_id);
+      const targetSession = getSessionMap(normalizedSessionId);
       let totalTokensRestored = 0;
       const restoredResults = [];
 
@@ -6356,7 +6464,7 @@ Before reading sensitive files, running terminal commands that may print credent
 
       const ragRestorePayload = {
         status: "success",
-        session_id,
+        session_id: normalizedSessionId,
         total_results: results.length,
         tokens_restored: totalTokensRestored,
         restored_results: restoredResults
@@ -6374,14 +6482,19 @@ Before reading sensitive files, running terminal commands that may print credent
     if (name === "export_audit_log") {
       const {
         format = "jsonl",
-        session_id = "default",
+        session_id,
         destination_file,
         company_name = "PrivacyScrubber Client",
         department = "SecOps / Compliance",
         text
       } = args || {};
+      const sidCheck = normalizeSessionIdParam(session_id, "session_id");
+      if (!sidCheck.ok) {
+        return { isError: true, content: [{ type: "text", text: sidCheck.error }] };
+      }
+      const normalizedSessionId = sidCheck.sessionId;
 
-      const targetSession = getSessionMap(session_id);
+      const targetSession = getSessionMap(normalizedSessionId);
       let exportWasTruncated = false;
       let exportLicense = null;
 
@@ -6411,7 +6524,7 @@ Before reading sensitive files, running terminal commands that may print credent
         const charLimit = (exportNormProfile !== "general" && !license.isPro) ? 5000 : 15000;
         const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, exportProfile, license.isEval);
         exportWasTruncated = Boolean(wasTruncated);
-        performSanitization(processedText, exportProfile, getSessionIgnoreList(session_id), targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
+        performSanitization(processedText, exportProfile, getSessionIgnoreList(normalizedSessionId), targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
       }
 
       const telemetry = buildCisoAuditTelemetry(targetSession);
