@@ -71,7 +71,7 @@
     },
     {
       "name": "export_audit_log",
-      "description": "Exports a tamper-evident audit log in CEF, Syslog, JSONL, or JSON format for your security dashboard — contains zero private text."
+      "description": "Exports a SHA-256 tamper-detectable audit log in CEF, Syslog, JSONL, or JSON format for your security dashboard — contains zero private text."
     },
     {
       "name": "mark_false_positive",

@@ -349,7 +349,7 @@
     },
     {
       "name": "generate_compliance_report",
-      "description": "Generates a tamper-evident Zero-Trust SHA-256 Compliance Audit Receipt supporting GDPR Art. 25 & 32, HIPAA Safe Harbor 45 CFR § 164.514(b), SOC 2 CC6.1/CC6.7, ISO/IEC 27001:2022 Annex A.8.11, EU AI Act Art. 10, and Israel PPL Amendment 13 Sec. 17 for the current MCP session. Returns cryptographic session hash, masked entities breakdown, and technical safe harbor telemetry.",
+      "description": "Generates a local PSR-2 SHA-256 tamper-detectable Zero-Trust Audit Receipt (informational GDPR Art. 25 & 32, HIPAA Safe Harbor 45 CFR § 164.514(b), SOC 2 CC6.1/CC6.7, ISO/IEC 27001:2022 Annex A.8.11, EU AI Act Art. 10, and Israel PPL Amendment 13 Sec. 17 safeguard mapping; not a digital signature or legal compliance certification). Returns cryptographic session hash and masked entities breakdown.",
       "annotations": {
         "title": "Generate SHA-256 Audit Receipt",
         "readOnlyHint": true,
@@ -852,7 +852,7 @@
     },
     {
       "name": "export_audit_log",
-      "description": "Zero-Trust Enterprise Compliance: Exports a tamper-evident audit log in SIEM standard formats (CEF / ArcSight, RFC 5424 Syslog, JSONL, or JSON) with zero plaintext PII leakage. Can write directly to a local log file or stream.",
+      "description": "Zero-Trust Enterprise Compliance: Exports a SHA-256 tamper-detectable audit log in SIEM standard formats (CEF / ArcSight, RFC 5424 Syslog, JSONL, or JSON) with zero plaintext PII leakage. Can write directly to a local log file or stream.",
       "annotations": {
         "title": "Export SIEM Compliance Audit Log",
         "readOnlyHint": false,
@@ -896,7 +896,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; 5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -1116,7 +1116,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; 5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -1205,7 +1205,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; 5,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",

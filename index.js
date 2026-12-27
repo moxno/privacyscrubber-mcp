@@ -378,7 +378,7 @@ export function resolveRequestedProfile(args, defaultProfile = 'General') {
   return candidate;
 }
 
-const PROFILE_PARAM_DESCRIPTION = "Privacy profile to use. 'General' (Free up to 15,000 chars), or 30 industry privacy profiles (5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'.";
+const PROFILE_PARAM_DESCRIPTION = "Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; 5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'.";
 
 const SECTOR_PARAM_DESCRIPTION = "Optional alias for 'profile'. The industry sector or compliance vertical to apply (e.g. 'medical', 'finance', 'legal', 'dev', 'hr', 'accounting', 'security', 'compliance', 'underwriting', 'telecom').";
 
@@ -3081,7 +3081,7 @@ const ALL_TOOLS = [
       },
       {
         name: "generate_procurement_memo",
-        description: "Generates an executive 1-page Approval & ROI Memo for CISOs, DPOs, and Engineering VPs comparing Cloud DLP ($1.5k–$4k/mo) vs PrivacyScrubber TEAMS ($99/mo flat) or Developer SDK ($299/mo flat), citing GDPR Art. 4/28, HIPAA §164.514, SOC 2 Type II, PCI DSS v4.0, NIST SP 800-53, and EU AI Act Art. 50.",
+        description: "Generates an executive 1-page Approval & ROI Memo for CISOs, DPOs, and Engineering VPs comparing Cloud DLP ($1.5k–$4k/mo) vs PrivacyScrubber TEAMS ($99/mo flat) or Developer SDK ($299/mo flat), citing technical safe harbor controls (GDPR Art. 25 & 32, HIPAA Safe Harbor 45 CFR § 164.514(b), SOC 2 Type II, PCI DSS v4.0, NIST SP 800-53, EU AI Act Art. 50, and Israel PPL Amendment 13 Sec. 17).",
         annotations: {
           title: "Generate CISO Procurement & ROI Memo",
           readOnlyHint: true,
@@ -6939,13 +6939,18 @@ Before reading sensitive files, running terminal commands that may print credent
 
 function getSessionMetricsSummary() {
   const counts = {};
-  Object.keys(activeTokenMap).forEach(token => {
-    const match = token.match(/^\[([A-Z0-9_]+)_\d+\]$/);
-    if (match) {
-      const type = match[1];
-      counts[type] = (counts[type] || 0) + 1;
-    }
-  });
+  const mapsToAggregate = agentSessions.size > 0
+    ? Array.from(agentSessions.values()).map(s => s && s.map).filter(Boolean)
+    : [activeTokenMap];
+  for (const mapObj of mapsToAggregate) {
+    Object.keys(mapObj).forEach(token => {
+      const match = token.match(/^\[([A-Z0-9_]+)_\d+\]$/);
+      if (match) {
+        const type = match[1];
+        counts[type] = (counts[type] || 0) + 1;
+      }
+    });
+  }
   
   if (Object.keys(counts).length === 0) {
     return '0 entities masked';
