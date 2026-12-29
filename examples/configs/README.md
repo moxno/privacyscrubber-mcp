@@ -37,7 +37,7 @@ If you copy a template by hand and a desktop app cannot start `npx`, replace `"n
 
 ## License Key (optional)
 
-The templates run on the Free tier with no key: 100 masking calls per day, up to 15,000 characters per call (5,000 for industry profiles). Calls that find nothing to mask are not counted.
+The templates run on the Free tier with no key: 25 masking calls per day, up to 15,000 characters per call (2,000 for industry profiles). Calls that find nothing to mask are not counted.
 
 To activate a PRO, TEAMS or SDK license, add an `env` block to the entry:
 

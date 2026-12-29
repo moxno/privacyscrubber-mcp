@@ -200,7 +200,7 @@ async function main() {
     const afterClean = todayCount(home);
     assert(afterClean === before, `clean guard_read_file/audit_context/guard_exec/guard_git_diff not counted (${before} -> ${afterClean})`);
     const status = textOf(s2.responses[4]);
-    assert(/Today: \d+\/100/.test(status) && !status.includes('Session requests'), `check_status shows 'Today: N/100' (${status.split('\n').find(l => l.startsWith('Today')) || ''})`);
+    assert(/Today: \d+\/25/.test(status) && !status.includes('Session requests'), `check_status shows 'Today: N/25' (${status.split('\n').find(l => l.startsWith('Today')) || ''})`);
     const instrAgent = s2.initResult?.instructions || '';
     assert(!instrAgent.includes('guard_rag_chunk') && !instrAgent.includes('redact_file'), 'agent instructions do not mention tools missing from agent');
 
@@ -218,7 +218,7 @@ async function main() {
     assert(!textOf(s3.responses[0]).includes('john.smith@acme-corp.com'), 'guard_read_file masks PII');
 
     // 4b. At the cap: clean pass-through still works, masking is blocked with a clear message.
-    fs.writeFileSync(path.join(home, '.privacyscrubber-usage.json'), JSON.stringify({ date: new Date().toISOString().split('T')[0], count: 100, evalCount: 0 }));
+    fs.writeFileSync(path.join(home, '.privacyscrubber-usage.json'), JSON.stringify({ date: new Date().toISOString().split('T')[0], count: 25, evalCount: 0 }));
     const s4 = await runSession({
       cwd: ws,
       args: ['--toolset=agent'],
@@ -230,7 +230,7 @@ async function main() {
       ]
     });
     assert(!s4.responses[0].result?.isError && textOf(s4.responses[0]).includes('weather'), 'clean guard_read_file works at the daily cap');
-    assert(s4.responses[1].result?.isError && textOf(s4.responses[1]).includes('Today: 100/100') && textOf(s4.responses[1]).includes('npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>'), 'sanitize_text blocked at cap with Today: 100/100 + 1-command activate');
+    assert(s4.responses[1].result?.isError && textOf(s4.responses[1]).includes('Today: 25/25') && textOf(s4.responses[1]).includes('npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>'), 'sanitize_text blocked at cap with Today: 25/25 + 1-command activate');
     assert(s4.responses[2].result?.isError && !textOf(s4.responses[2]).includes('john.smith@acme-corp.com'), 'guard_read_file with PII at cap is blocked and leaks nothing');
     fs.rmSync(path.join(home, '.privacyscrubber-usage.json'), { force: true });
 
@@ -468,15 +468,15 @@ async function main() {
     const redactedDisk = fs.readFileSync(path.join(ws, 'secret-note.txt'), 'utf8');
     assert(!sRedact.responses[3].result?.isError && !redactedDisk.includes(synAws) && !redactedDisk.includes(synOpenAi), 'redact_file redacts raw secrets on Free tier without false PRO gate');
 
-    // 9f. `ps-guard` (`pii-masking-run.js`) off-by-one fix: call #100 (count 99 -> 100) succeeds, call #101 blocks with activate upsell
+    // 9f. `ps-guard` (`pii-masking-run.js`) off-by-one fix: call #25 (count 24 -> 25) succeeds, call #26 blocks with activate upsell
     const guardHome = path.join(root, 'home-psguard');
     fs.mkdirSync(guardHome, { recursive: true });
     const todayIso = new Date().toISOString().split('T')[0];
-    fs.writeFileSync(path.join(guardHome, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayIso, count: 99, evalCount: 0 }), 'utf8');
+    fs.writeFileSync(path.join(guardHome, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayIso, count: 24, evalCount: 0 }), 'utf8');
     const g100 = spawnSync(process.execPath, [guardScript], { cwd: ws, env: cleanEnv({ HOME: guardHome, USERPROFILE: guardHome }), input: 'Contact bob@acme.org\n', encoding: 'utf8' });
     const g101 = spawnSync(process.execPath, [guardScript], { cwd: ws, env: cleanEnv({ HOME: guardHome, USERPROFILE: guardHome }), input: 'Contact bob@acme.org\n', encoding: 'utf8' });
-    assert(g100.status === 0 && g100.stdout.includes('[EMAIL_1]') && todayCount(guardHome) === 100, 'ps-guard allows call #100 (count 99 -> 100)');
-    assert(g101.status !== 0 && g101.stderr.includes('100/100') && g101.stderr.includes('activate <YOUR_KEY>'), 'ps-guard blocks call #101 with 100/100 + activate upsell');
+    assert(g100.status === 0 && g100.stdout.includes('[EMAIL_1]') && todayCount(guardHome) === 25, 'ps-guard allows call #25 (count 24 -> 25)');
+    assert(g101.status !== 0 && g101.stderr.includes('25/25') && g101.stderr.includes('activate <YOUR_KEY>'), 'ps-guard blocks call #26 with 25/25 + activate upsell');
 
     // 9g. KRL `sub:` and `lid:` revocation in mcp-shared.cjs & Python server.py + ~/.privacyscrubber/license resolution in server.py
     const fakeRevokedClaimsKey = 'ZTDS-LIC-v2.' + Buffer.from(JSON.stringify({ tier: 'TEAMS', license_id: 'LIC-REV-99', sub: 'sub_revoked_42' })).toString('base64url') + '.fakesig1.fakesig2';

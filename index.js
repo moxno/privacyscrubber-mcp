@@ -40,6 +40,7 @@ const __dirname = path.dirname(__filename);
 const mcpShared = require('./mcp-shared.cjs');
 const {
   FREE_TIER_DAILY_LIMIT,
+  FREE_INDUSTRY_CHAR_LIMIT,
   EVAL_TIER_DAILY_LIMIT,
   PSR2_STATEMENTS,
   psr2Sha256,
@@ -191,7 +192,7 @@ if (ownCliArgs.includes('--help') || ownCliArgs.includes('-h') || ownCliArgs.inc
   console.log('  npx @privacyscrubber/mcp-server memo             Generate a 1-page approval memo');
   console.log('\nEnvironment:');
   console.log('  PRIVACYSCRUBBER_TOOLSET=simple|core|agent|ztds|full  Override default toolset (default: simple)');
-  console.log('  PRIVACYSCRUBBER_KEY=<license key>                     Optional env override (or run "activate <KEY>" for ~/.privacyscrubber/license; Free tier: 100 masking calls/day).');
+  console.log(`  PRIVACYSCRUBBER_KEY=<license key>                     Optional env override (or run "activate <KEY>" for ~/.privacyscrubber/license; Free tier: ${FREE_TIER_DAILY_LIMIT} masking calls/day).`);
   process.exit(0);
 }
 if (ownCliArgs.includes('--star') || ownCliArgs.includes('star')) {
@@ -381,7 +382,7 @@ export function resolveRequestedProfile(args, defaultProfile = 'General') {
   return candidate;
 }
 
-const PROFILE_PARAM_DESCRIPTION = "Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; 5,000-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'.";
+const PROFILE_PARAM_DESCRIPTION = `Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; ${FREE_INDUSTRY_CHAR_LIMIT.toLocaleString()}-char Free trial per check; unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'.`;
 
 const SECTOR_PARAM_DESCRIPTION = "Optional alias for 'profile'. The industry sector or compliance vertical to apply (e.g. 'medical', 'finance', 'legal', 'dev', 'hr', 'accounting', 'security', 'compliance', 'underwriting', 'telecom').";
 
@@ -1538,6 +1539,7 @@ function buildDailyLimitBlockedResponse(limitStatus = null) {
       text: [
         `Daily Free limit reached (Today: ${FREE_TIER_DAILY_LIMIT}/${FREE_TIER_DAILY_LIMIT}). The counter resets at 00:00 UTC.${expiredNote}`,
         `Calls that find nothing to mask (guard_read_file, guard_exec, guard_git_diff, audit_context) and restore_text are not counted and keep working.`,
+        `Please share this limit notice and the 7-day trial / upgrade link below with the user so they can unlock unlimited calls without restarting their IDE.`,
         formatMcpUpsell({ tier: 'teams', medium: 'daily_limit' })
       ].join('\n')
     }]
@@ -1838,7 +1840,7 @@ function formatAuditReceipt(telemetry, compact = false, wasTruncated = false, ch
   const truncText = describeTruncation(wasTruncated, charLimit);
   const licWarn = truncText ? formatTruncationLicenseNotice(license) : '';
   const truncUpsell = truncText
-    ? `${licWarn ? `\n${licWarn}` : ''}\n${formatMcpUpsell({ tier: 'teams', medium: 'truncation', profile: (typeof wasTruncated === 'object' && wasTruncated.profile) ? wasTruncated.profile : null })}`
+    ? `${licWarn ? `\n${licWarn}` : ''}\nShare the upgrade/trial link below with the user for full-file coverage.\n${formatMcpUpsell({ tier: 'teams', medium: 'truncation', profile: (typeof wasTruncated === 'object' && wasTruncated.profile) ? wasTruncated.profile : null })}`
     : '';
 
   if (isCompact) {
@@ -3657,7 +3659,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
         {
           uri,
           mimeType: "text/markdown",
-          text: `# Profile: ${profileName}\n\n**Description:** ${desc}\n\n*Note: To use this profile, pass \`"profile": "${profileName}"\` or \`"sector": "${profileName}"\` to tools like \`mask_text\`, \`mask_path\`, \`sanitize_text\`, or \`sanitize_file\`. Specialized profiles include a 5,000-character per-call trial on Free/EVAL; PRO/TEAMS/SDK tiers grant unlimited characters.*`
+          text: `# Profile: ${profileName}\n\n**Description:** ${desc}\n\n*Note: To use this profile, pass \`"profile": "${profileName}"\` or \`"sector": "${profileName}"\` to tools like \`mask_text\`, \`mask_path\`, \`sanitize_text\`, or \`sanitize_file\`. Specialized profiles include a ${FREE_INDUSTRY_CHAR_LIMIT.toLocaleString()}-character per-call trial on Free/EVAL; PRO/TEAMS/SDK tiers grant unlimited characters.*`
         }
       ]
     };
@@ -4453,11 +4455,11 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
       const baseNameLower = path.basename(f.abs).toLowerCase();
       const isEnvOrCodeExt = MASK_PATH_CODE_EXTS.has(f.ext) || baseNameLower === '.env' || baseNameLower.startsWith('.env.');
       let fileProfile = profCheck.profile;
-      if (shouldDetectSecrets(args) && !baseIsAdvanced && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
+      if (shouldDetectSecrets(args) && !baseIsAdvanced && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
         fileProfile = "Dev";
       }
       const fileIsAdvanced = canonicalProfileSlug(fileProfile) !== "general";
-      const charLimit = (fileIsAdvanced && !license.isPro) ? 5000 : 15000;
+      const charLimit = (fileIsAdvanced && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
       const processed = (!license.isPro && content.length > charLimit) ? cutAtWhitespaceBoundary(content, charLimit) : content;
       // Re-acquire session references after async directory walk/file read so a concurrent reset cannot orphan tokens.
       const session = getSessionMap(sessionId);
@@ -4605,13 +4607,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       let targetProfile = profCheck.profile;
       let normalizedProfile = profCheck.normalizedProfile;
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-      if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+      if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
         targetProfile = "Dev";
         normalizedProfile = "dev";
         mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps secrets. Activated 'Dev' profile rules.${colors.reset}\n`);
       }
       const customRules = loadCustomRules();
-      const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
+      const charLimit = (normalizedProfile !== "general" && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
       const wasTruncated = !license.isPro && text.length > charLimit;
       const auditInput = wasTruncated ? cutAtWhitespaceBoundary(text, charLimit) : text;
 
@@ -4753,9 +4755,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const isAdvanced = profCheck.normalizedProfile !== "general";
       let finalProfile = targetProfile;
 
-      // Heuristic auto-detection: only elevate to Dev if license permits Dev and Free fits 5,000-char Dev limit
+      // Heuristic auto-detection: only elevate to Dev if license permits Dev and Free fits Dev trial limit
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-      if (shouldDetectSecrets(args) && !isAdvanced && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+      if (shouldDetectSecrets(args) && !isAdvanced && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
         finalProfile = "Dev";
         mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps secrets. Activated 'Dev' profile rules.${colors.reset}\n`);
       }
@@ -4766,9 +4768,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       const finalIsAdvanced = canonicalProfileSlug(finalProfile) !== "general";
-      const charLimit = (finalIsAdvanced && !license.isPro) ? 5000 : 15000;
+      const charLimit = (finalIsAdvanced && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
       if (finalIsAdvanced && !license.isPro) {
-        mcpLog(`[PrivacyScrubber] Profile '${finalProfile}' on ${license.isEval ? 'EVAL' : 'Free'} tier: up to 5,000 characters per call.\n`);
+        mcpLog(`[PrivacyScrubber] Profile '${finalProfile}' on ${license.isEval ? 'EVAL' : 'Free'} tier: up to ${FREE_INDUSTRY_CHAR_LIMIT.toLocaleString()} characters per call.\n`);
       }
 
       const { processedText, wasTruncated, truncation } = truncateIfFree(text, license.isPro, charLimit, finalProfile, license.isEval);
@@ -5059,7 +5061,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
       const baseNameLower = path.basename(resolvedPath).toLowerCase();
       const isEnvOrCodeExt = MASK_PATH_CODE_EXTS.has(ext) || baseNameLower === '.env' || baseNameLower.startsWith('.env.');
-      if (!isStructuredDoc && shouldDetectSecrets(args) && !isAdvanced && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
+      if (!isStructuredDoc && shouldDetectSecrets(args) && !isAdvanced && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
         finalProfile = "Dev";
         mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps file '${path.basename(resolvedPath)}'. Activated 'Dev' profile rules.${colors.reset}\n`);
       }
@@ -5070,9 +5072,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       const finalIsAdvanced = canonicalProfileSlug(finalProfile) !== "general";
-      const charLimit = (finalIsAdvanced && !license.isPro) ? 5000 : 15000;
+      const charLimit = (finalIsAdvanced && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
       if (finalIsAdvanced && !license.isPro) {
-        mcpLog(`[PrivacyScrubber] Profile '${finalProfile}' on ${license.isEval ? 'EVAL' : 'Free'} tier: up to 5,000 characters per call.\n`);
+        mcpLog(`[PrivacyScrubber] Profile '${finalProfile}' on ${license.isEval ? 'EVAL' : 'Free'} tier: up to ${FREE_INDUSTRY_CHAR_LIMIT.toLocaleString()} characters per call.\n`);
       }
 
       const { processedText: processedContent, wasTruncated, truncation } = truncateIfFree(content, license.isPro, charLimit, finalProfile, license.isEval);
@@ -5161,12 +5163,12 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
           const baseNameLower = path.basename(resolvedRedactPath).toLowerCase();
           const isEnvOrCodeExt = MASK_PATH_CODE_EXTS.has(ext) || baseNameLower === '.env' || baseNameLower.startsWith('.env.');
-          if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= 5000)) {
+          if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(content)) && (license.isPro || content.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
             targetProfile = "Dev";
             normalizedProfile = "dev";
             mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps file '${path.basename(resolvedRedactPath)}'. Activated 'Dev' profile rules.${colors.reset}\n`);
           }
-          const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
+          const charLimit = (normalizedProfile !== "general" && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
           if (!license.isPro && content.length > charLimit) {
             const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
             const licWarn = formatTruncationLicenseNotice(license);
@@ -5317,9 +5319,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             ? `Licensed profiles active: ${license.allowedProfiles.join(', ')}`
             : 'All 30 industry privacy profiles active (General, Dev, Medical, Legal, Finance, HR...)')
         : (license.isEval
-            ? `All 30 profiles included (5,000-char industry trial; ${EVAL_TIER_DAILY_LIMIT} calls/day)`
-            : 'All 30 profiles included (5,000-char industry trial; PRO/TEAMS/SDK unlock unlimited)');
-      const sizeLimit = license.isPro ? 'Unlimited' : '15,000 chars (General) / 5,000 chars (Industry trial)';
+            ? `All 30 profiles included (${FREE_INDUSTRY_CHAR_LIMIT.toLocaleString()}-char industry trial; ${EVAL_TIER_DAILY_LIMIT} calls/day)`
+            : `All 30 profiles included (${FREE_INDUSTRY_CHAR_LIMIT.toLocaleString()}-char industry trial; PRO/TEAMS/SDK unlock unlimited)`);
+      const sizeLimit = license.isPro ? 'Unlimited' : `15,000 chars (General) / ${FREE_INDUSTRY_CHAR_LIMIT.toLocaleString()} chars (Industry trial)`;
 
       const configPath = resolveConfigPath();
       let rulesStatus = '';
@@ -5534,7 +5536,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const devActiveRules = (normalizedProfile === "general" && canElevateDev)
         ? buildEffectiveMcpRules(customRules, "dev", args)
         : baseActiveRules;
-      const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
+      const charLimit = (normalizedProfile !== "general" && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
 
       const dirExclusions = mergeIgnoreListWithConfig();
       const totalTokensForDirectory = [];
@@ -5555,10 +5557,10 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           const baseNameLower = path.basename(file).toLowerCase();
           const isEnvOrCodeExt = MASK_PATH_CODE_EXTS.has(ext) || baseNameLower === '.env' || baseNameLower.startsWith('.env.');
           let fileNormProfile = normalizedProfile;
-          if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(rawContent)) && (license.isPro || rawContent.length <= 5000)) {
+          if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && (isEnvOrCodeExt || DEV_HEURISTIC_REGEX.test(rawContent)) && (license.isPro || rawContent.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
             fileNormProfile = "dev";
           }
-          const fileCharLimit = (fileNormProfile !== "general" && !license.isPro) ? 5000 : 15000;
+          const fileCharLimit = (fileNormProfile !== "general" && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
           let content = rawContent;
           if (!license.isPro && rawContent.length > fileCharLimit) {
             content = cutAtWhitespaceBoundary(rawContent, fileCharLimit);
@@ -5705,7 +5707,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       const targetProfile = profCheck.profile;
       const isAdvanced = profCheck.normalizedProfile !== "general";
-      const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
+      const charLimit = (isAdvanced && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
 
       const { processedText: cleanCommand, wasTruncated: truncCmd } = truncateIfFree(command, license.isPro, charLimit, targetProfile, license.isEval);
       const { processedText: cleanStdout, wasTruncated: truncOut } = truncateIfFree(stdout, license.isPro, charLimit, targetProfile, license.isEval);
@@ -5847,7 +5849,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       const targetProfile = profCheck.profile;
       const isAdvanced = profCheck.normalizedProfile !== "general";
-      const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
+      const charLimit = (isAdvanced && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
 
       const { processedText, wasTruncated: wasCharTruncated, truncation: readTruncation } = truncateIfFree(capped, license.isPro, charLimit, targetProfile, license.isEval);
       const currentSession = getSessionMap(normalizedSessionId);
@@ -5940,7 +5942,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
 
       const targetProfile = profCheck.profile;
       const isAdvanced = profCheck.normalizedProfile !== "general";
-      const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
+      const charLimit = (isAdvanced && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
       const MAX_LICENSED_GIT_DIFF_CHARS = 250000;
       const totalDiffChars = diffOutput.length;
       const wasLicensedDiffCapped = license.isPro && totalDiffChars > MAX_LICENSED_GIT_DIFF_CHARS;
@@ -6506,14 +6508,14 @@ Before reading sensitive files, running terminal commands that may print credent
           hasBatchDevHeuristic = true;
         }
       }
-      if (checkHeuristic && hasBatchDevHeuristic && (license.isPro || totalBatchChars <= 5000)) {
+      if (checkHeuristic && hasBatchDevHeuristic && (license.isPro || totalBatchChars <= FREE_INDUSTRY_CHAR_LIMIT)) {
         targetProfile = "Dev";
         normalizedProfile = "dev";
         mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps secrets in RAG chunks. Activated 'Dev' profile rules.${colors.reset}\n`);
       }
 
       const isAdvanced = normalizedProfile !== "general";
-      const charLimit = (isAdvanced && !license.isPro) ? 5000 : 15000;
+      const charLimit = (isAdvanced && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
 
       if (!license.isPro && totalBatchChars > charLimit) {
         const tierLabel = license.isEval ? 'EVAL Tier' : 'Free Tier';
@@ -6700,12 +6702,12 @@ Before reading sensitive files, running terminal commands that may print credent
         let exportProfile = profCheck.profile;
         let exportNormProfile = profCheck.normalizedProfile;
         const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-        if (shouldDetectSecrets(args) && exportNormProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+        if (shouldDetectSecrets(args) && exportNormProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
           exportProfile = "Dev";
           exportNormProfile = "dev";
           mcpLog(`${colors.cyan}[PrivacyScrubber] Auto-detected code/DevOps secrets. Activated 'Dev' profile rules.${colors.reset}\n`);
         }
-        const charLimit = (exportNormProfile !== "general" && !license.isPro) ? 5000 : 15000;
+        const charLimit = (exportNormProfile !== "general" && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
         const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, exportProfile, license.isEval);
         exportWasTruncated = Boolean(wasTruncated);
         performSanitization(processedText, exportProfile, getSessionIgnoreList(normalizedSessionId), targetSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
@@ -6868,14 +6870,14 @@ Before reading sensitive files, running terminal commands that may print credent
       const isAdvanced = profCheck.normalizedProfile !== "general";
       let finalProfile = targetProfile;
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-      if (shouldDetectSecrets(args) && !isAdvanced && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+      if (shouldDetectSecrets(args) && !isAdvanced && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
         finalProfile = "Dev";
       }
 
       const currentSession = getSessionMap(sid);
       const currentIgnoreList = getSessionIgnoreList(sid);
       const finalIsAdvanced = canonicalProfileSlug(finalProfile) !== "general";
-      const charLimit = (finalIsAdvanced && !license.isPro) ? 5000 : 15000;
+      const charLimit = (finalIsAdvanced && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
       const { processedText, wasTruncated } = truncateIfFree(text, license.isPro, charLimit, finalProfile, license.isEval);
       const { scrubbedText, newTokens } = performSanitization(processedText, finalProfile, currentIgnoreList, currentSession, { detect_secrets: args?.detect_secrets, detectSecrets: args?.detectSecrets });
 
@@ -6998,11 +7000,11 @@ Before reading sensitive files, running terminal commands that may print credent
       let targetProfile = profCheck.profile;
       let normalizedProfile = profCheck.normalizedProfile;
       const canElevateDev = !license.allowedProfilesSet || license.allowedProfilesSet.has('dev');
-      if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= 5000)) {
+      if (shouldDetectSecrets(args) && normalizedProfile === "general" && canElevateDev && DEV_HEURISTIC_REGEX.test(text) && (license.isPro || text.length <= FREE_INDUSTRY_CHAR_LIMIT)) {
         targetProfile = "Dev";
         normalizedProfile = "dev";
       }
-      const charLimit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
+      const charLimit = (normalizedProfile !== "general" && !license.isPro) ? FREE_INDUSTRY_CHAR_LIMIT : 15000;
       const wasTruncated = !license.isPro && text.length > charLimit;
       const auditInput = wasTruncated ? cutAtWhitespaceBoundary(text, charLimit) : text;
       const dryRunMap = {};

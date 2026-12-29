@@ -21,6 +21,7 @@ const requireCjs = createRequire(import.meta.url);
 const mcpShared = requireCjs('./mcp-shared.cjs');
 const {
   FREE_TIER_DAILY_LIMIT,
+  FREE_INDUSTRY_CHAR_LIMIT,
   EVAL_TIER_DAILY_LIMIT,
   LICENSE_ENV_NAMES,
   resolveHomeDir,
@@ -894,7 +895,8 @@ Options:
       console.log('  1. Restart your AI IDE or Claude Desktop.');
       console.log('  2. Ask your agent: "mask this text: Contact jane@acme.com, card 4111 1111 1111 1111"');
       console.log('  3. Ask it to restore the answer (restore_text). Check setup anytime: npx -y @privacyscrubber/mcp-server doctor');
-      console.log('Free tier: 100 masking calls/day, no key needed. Have a key? Run: npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>');
+      console.log(`Free tier: ${FREE_TIER_DAILY_LIMIT} masking calls/day, no key needed. Have a key? Run: npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>`);
+      console.log('Tip: add --rules --hooks (or --workspace) so your AI agent routes .env/secrets through PrivacyScrubber automatically.');
     } else {
       console.log('\n[FEEDBACK] Why did you remove PrivacyScrubber MCP? (1 click, no form):');
       console.log(`  - Setup / IDE issue:      ${buildFeedbackUrl({ reason: 'setup' })}`);
@@ -1216,7 +1218,7 @@ export async function runDeactivate(rawArgs = [], opts = {}) {
 
   if (!silent) {
     if (removed.removedPaths.length > 0) {
-      console.log(`[OK] Removed stored license (${removed.removedPaths.join(', ')}). Reverted to Free tier (100 masking calls/day).`);
+      console.log(`[OK] Removed stored license (${removed.removedPaths.join(', ')}). Reverted to Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day).`);
     } else {
       console.log(`[OK] No stored license file was present (${getCanonicalLicenseFilePath(process.env) || '~/.privacyscrubber/license'}).`);
     }
@@ -1392,7 +1394,7 @@ export async function runDoctor(opts = {}) {
   let licenseValid = false;
   let licenseTier = 'FREE';
   let licenseStatus = 'free';
-  let licenseDetail = 'Free tier (100 masking calls/day; 15k chars General / 5k chars industry profiles per call). Activate a key anytime: npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>';
+  let licenseDetail = `Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day; 15k chars General / ${Math.round(FREE_INDUSTRY_CHAR_LIMIT / 1000)}k chars industry profiles per call). Activate a key anytime: npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>`;
   if (hasConfiguredKey) {
     if (licEval.isPro || licEval.isEval) {
       licenseValid = true;
@@ -1406,8 +1408,8 @@ export async function runDoctor(opts = {}) {
       licenseTier = 'INVALID';
       licenseStatus = 'warn';
       licenseDetail = licEval.placeholder
-        ? `Key in ${licSourceLabel || 'config'} is a placeholder value; running on the Free tier (100 masking calls/day).`
-        : `${licEval.error || 'Configured license key is invalid or expired'} (${licSourceLabel || 'config'}); running on the Free tier (100 masking calls/day).`;
+        ? `Key in ${licSourceLabel || 'config'} is a placeholder value; running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day).`
+        : `${licEval.error || 'Configured license key is invalid or expired'} (${licSourceLabel || 'config'}); running on the Free tier (${FREE_TIER_DAILY_LIMIT} masking calls/day).`;
     }
   }
 

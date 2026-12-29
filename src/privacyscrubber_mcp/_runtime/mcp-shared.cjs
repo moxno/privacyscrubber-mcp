@@ -10,7 +10,8 @@ const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
 
-const FREE_TIER_DAILY_LIMIT = 100;
+const FREE_TIER_DAILY_LIMIT = 25;
+const FREE_INDUSTRY_CHAR_LIMIT = 2000;
 const EVAL_TIER_DAILY_LIMIT = 250;
 const USAGE_FILE_MAX_BYTES = 4096;
 const LICENSE_FILE_MAX_BYTES = 16384;
@@ -1882,6 +1883,7 @@ function readLocalTelemetrySummary(env = process.env) {
 
 module.exports = {
   FREE_TIER_DAILY_LIMIT,
+  FREE_INDUSTRY_CHAR_LIMIT,
   EVAL_TIER_DAILY_LIMIT,
   USAGE_FILE_MAX_BYTES,
   LICENSE_FILE_MAX_BYTES,

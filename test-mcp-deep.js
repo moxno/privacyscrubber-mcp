@@ -793,12 +793,12 @@ async function runMcpSession() {
     await sendRequest2('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
 
     // 2. Call sanitize_text with 'creative' profile and no key
-    // 2. Call sanitize_text with 'creative' profile and no key exceeding 5,000 trial quota
-    console.log("--> Calling 'sanitize_text' with 'creative' profile on invalid key (>5,000 chars)...");
+    // 2. Call sanitize_text with 'creative' profile and no key exceeding 2,000 trial quota
+    console.log("--> Calling 'sanitize_text' with 'creative' profile on invalid key (>2,000 chars)...");
     const bypassResponse = await sendRequest2('tools/call', {
       name: 'sanitize_text',
       arguments: {
-        text: 'This draft is embargoed. ' + 'A'.repeat(5005),
+        text: 'This draft is embargoed. ' + 'A'.repeat(2005),
         profile: 'creative'
       }
     });
@@ -811,20 +811,20 @@ async function runMcpSession() {
     console.log("<-- Server Stderr captured:", stderr2.trim());
     console.log("<-- Scrubbed output text:", scrubbedText.substring(0, 100).trim());
 
-    if (!stderr2.includes("Profile 'creative' on Free tier: up to 5,000 characters per call")) {
+    if (!stderr2.includes("Profile 'creative' on Free tier: up to 2,000 characters per call")) {
       throw new Error("Outer layer bypass check failed: did not output key lock warning to stderr.");
     }
-    if (!/processed the first [\d,]+ of [\d,]+ characters \(limit 5,000/.test(stderr2)) {
+    if (!/processed the first [\d,]+ of [\d,]+ characters \(limit 2,000/.test(stderr2)) {
       throw new Error("Trial quota truncation warning not found in stderr.");
     }
     if (!scrubbedText.includes("[SECRET_1]")) {
       throw new Error("Expected creative trial quota to sanitize embargoed to [SECRET_1]");
     }
-    if (!/Free tier: processed the first [\d,]+ of [\d,]+ chars \(limit 5,000 per call/.test(scrubbedText)) {
-      throw new Error("Expected 5,000 char trial quota note (processed chars) in audit receipt.");
+    if (!/Free tier: processed the first [\d,]+ of [\d,]+ chars \(limit 2,000 per call/.test(scrubbedText)) {
+      throw new Error("Expected 2,000 char trial quota note (processed chars) in audit receipt.");
     }
     
-    console.log("✅ Core trial quota verified: 5,000 char limit and warning enforced on Free Tier.");
+    console.log("✅ Core trial quota verified: 2,000 char limit and warning enforced on Free Tier.");
 
     // 3. Test character limit truncation (Free tier)
     console.log("--> Calling 'sanitize_text' with 50,005 chars on invalid key...");
@@ -1496,10 +1496,10 @@ async function runMcpSession() {
       try { fs.rmSync(tempWave3Home, { recursive: true, force: true }); } catch (_) {}
     }
 
-    // 15c. Daily limit 100 (ZTDS_GUARD_LOCAL=1 no longer bypasses), zero prompt injection/emojis, guard_apply_patch unblocked
+    // 15c. Daily limit 25 (ZTDS_GUARD_LOCAL=1 no longer bypasses), zero prompt injection/emojis, guard_apply_patch unblocked
     const tempHomeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-w3-limit-home-'));
     const todayStr = new Date().toISOString().split('T')[0];
-    fs.writeFileSync(path.join(tempHomeDir, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayStr, count: 100 }), 'utf8');
+    fs.writeFileSync(path.join(tempHomeDir, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayStr, count: 25 }), 'utf8');
     const tempPatchW3 = path.resolve(__dirname, `_temp_w3_patch_${Date.now()}.txt`);
     try {
       const [blockedSanitize, allowedPatch] = await runMcpOneOff([], {
@@ -1511,8 +1511,8 @@ async function runMcpSession() {
         { method: 'tools/call', params: { name: 'guard_apply_patch', arguments: { file_path: tempPatchW3, content: 'SAFE_CONFIG=ok\n', create_backup: false } } }
       ]);
       const blockedText = blockedSanitize.result?.content?.[0]?.text || '';
-      if (!blockedSanitize.result?.isError || !blockedText.includes('Today: 100/100')) {
-        throw new Error(`Expected daily limit 100 block (without ZTDS_GUARD_LOCAL bypass), got: ${JSON.stringify(blockedSanitize)}`);
+      if (!blockedSanitize.result?.isError || !blockedText.includes('Today: 25/25')) {
+        throw new Error(`Expected daily limit 25 block (without ZTDS_GUARD_LOCAL bypass), got: ${JSON.stringify(blockedSanitize)}`);
       }
       if (cleanAuditBannedRx.test(blockedText) || blockedText.includes('generate_procurement_memo')) {
         throw new Error(`Daily limit response contained banned emoji or prompt injection: ${blockedText}`);
@@ -1520,7 +1520,7 @@ async function runMcpSession() {
       if (allowedPatch.result?.isError || !fs.existsSync(tempPatchW3) || fs.readFileSync(tempPatchW3, 'utf8') !== 'SAFE_CONFIG=ok\n') {
         throw new Error(`guard_apply_patch was blocked or failed at daily limit: ${JSON.stringify(allowedPatch)}`);
       }
-      console.log("✅ Wave 3 daily limit 100, ZTDS_GUARD_LOCAL removal, zero prompt injection, and unblocked guard_apply_patch verified.");
+      console.log("✅ Wave 3 daily limit 25, ZTDS_GUARD_LOCAL removal, zero prompt injection, and unblocked guard_apply_patch verified.");
     } finally {
       try { fs.rmSync(tempHomeDir, { recursive: true, force: true }); } catch (_) {}
       try { if (fs.existsSync(tempPatchW3)) fs.unlinkSync(tempPatchW3); } catch (_) {}
@@ -1605,12 +1605,12 @@ async function runMcpSession() {
         ['ztds_audit metered', {}, { name: 'ztds_audit', arguments: { text: 'Contact a@b.com' } }]
       ];
       for (const [label, extra, callArgs] of testTools) {
-        fs.writeFileSync(w4UsagePath, JSON.stringify({ date: todayStr, count: 100, evalCount: 0 }), 'utf8');
+        fs.writeFileSync(w4UsagePath, JSON.stringify({ date: todayStr, count: 25, evalCount: 0 }), 'utf8');
         const [r] = await runMcpOneOff(['--toolset=full'], { HOME: w4EnvHome, USERPROFILE: w4EnvHome, ...extra }, [
           { method: 'tools/call', params: callArgs }
         ]);
         if (!r.result?.isError) {
-          throw new Error(`Wave 4 Test 16a (${label}) failed to block at count=100: ${JSON.stringify(r)}`);
+          throw new Error(`Wave 4 Test 16a (${label}) failed to block at count=25: ${JSON.stringify(r)}`);
         }
       }
       console.log("[PASS] Wave 4 Test 16a: Env-var quota bypasses blocked and all audit/RAG tools metered.");
@@ -1791,15 +1791,15 @@ async function runMcpSession() {
       }
       console.log("[PASS] Wave 4 Test 16d: Free file/batch caps and ReDoS custom-rule filter verified.");
 
-      // 16e. pii-masking-run.js quota fail-closed (call #100 allowed, call #101 blocked) & Python server.py non-recursion + crypto license + session isolation + JWT suppression
-      fs.writeFileSync(path.join(w4SafeHome, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayStr, count: 99, evalCount: 0 }), 'utf8');
+      // 16e. pii-masking-run.js quota fail-closed (call #25 allowed, call #26 blocked) & Python server.py non-recursion + crypto license + session isolation + JWT suppression
+      fs.writeFileSync(path.join(w4SafeHome, '.privacyscrubber-usage.json'), JSON.stringify({ date: todayStr, count: 24, evalCount: 0 }), 'utf8');
       const allowed100Cli = await runCli(['--', 'echo', 'Secret alice@acme.com'], null, { HOME: w4SafeHome, USERPROFILE: w4SafeHome });
       if (allowed100Cli.code !== 0 || allowed100Cli.stdout.includes('alice@acme.com') || !allowed100Cli.stdout.includes('[EMAIL_1]')) {
-        throw new Error(`Wave 4 Test 16e pii-masking-run must allow call #100 (count 99 -> 100): code=${allowed100Cli.code}, out=${allowed100Cli.stdout}`);
+        throw new Error(`Wave 4 Test 16e pii-masking-run must allow call #25 (count 24 -> 25): code=${allowed100Cli.code}, out=${allowed100Cli.stdout}`);
       }
       const blockedCli = await runCli(['--', 'echo', 'Secret alice@acme.com'], null, { HOME: w4SafeHome, USERPROFILE: w4SafeHome });
       if (blockedCli.code === 0 || blockedCli.stdout.includes('alice@acme.com')) {
-        throw new Error(`Wave 4 Test 16e pii-masking-run failed open at count=100: code=${blockedCli.code}, out=${blockedCli.stdout}`);
+        throw new Error(`Wave 4 Test 16e pii-masking-run failed open at count=25: code=${blockedCli.code}, out=${blockedCli.stdout}`);
       }
 
       const w4PyCheck = await new Promise((resolve, reject) => {

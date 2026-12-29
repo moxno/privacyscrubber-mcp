@@ -268,16 +268,16 @@ try {
   const sample6k = "A".repeat(6000);
   const sample20k = "B".repeat(20000);
 
-  // Free Tier - Industry profile (5,000 char quota)
-  const freeIndustry = truncateIfFree(sample6k, false, 5000, 'Medical');
-  if (!freeIndustry.wasTruncated || freeIndustry.processedText.length !== 5000) {
-    console.error("❌ Test 10 failed: Free tier specialized profile must truncate at 5,000 chars.");
+  // Free Tier - Industry profile (2,000 char quota)
+  const freeIndustry = truncateIfFree(sample6k, false, 2000, 'Medical');
+  if (!freeIndustry.wasTruncated || freeIndustry.processedText.length !== 2000) {
+    console.error("❌ Test 10 failed: Free tier specialized profile must truncate at 2,000 chars.");
     process.exit(1);
   }
   const mcpShared = require('./mcp-shared.cjs');
   const upsellSample = mcpShared.formatMcpUpsell({ tier: 'teams', medium: 'truncation', profile: 'medical' });
   if (
-    freeIndustry.processedChars !== 5000 ||
+    freeIndustry.processedChars !== 2000 ||
     freeIndustry.totalChars !== 6000 ||
     !freeIndustry.truncation ||
     freeIndustry.truncation.profile !== 'Medical' ||
@@ -296,7 +296,7 @@ try {
   }
 
   // PRO Tier - Unlimited
-  const proUnlimited = truncateIfFree(sample20k, true, 5000);
+  const proUnlimited = truncateIfFree(sample20k, true, 2000);
   if (proUnlimited.wasTruncated || proUnlimited.processedText.length !== 20000) {
     console.error("❌ Test 10 failed: PRO tier must not truncate payloads regardless of character limit.");
     process.exit(1);

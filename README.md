@@ -23,7 +23,7 @@ Works with Claude Desktop, Claude Code, OpenAI Codex CLI, Cursor, Windsurf, VS C
 To mask a file or a whole folder, ask: `mask the files in ./support-tickets` (`mask_path`).
 To check your setup at any time: `npx -y @privacyscrubber/mcp-server doctor`.
 
-**Free tier limits:** 100 masking calls per day (resets at 00:00 UTC) and up to 15,000 characters per call (5,000 with an industry profile). Agent guard calls that find nothing to mask are not counted. `check_status` shows `Today: N/100`.
+**Free tier limits:** 25 masking calls per day (resets at 00:00 UTC) and up to 15,000 characters per call (2,000 with an industry profile). Agent guard calls that find nothing to mask are not counted. `check_status` shows `Today: N/25`.
 
 **Requirements:** Node.js 20 or newer. Node 24+ is only needed to verify ZTDS-LIC-v2 license keys.
 
@@ -88,7 +88,7 @@ Older tool names keep working in every toolset, so existing setups do not break:
 - Explicit masking calls count once each: `mask_text`, `mask_path` (one call per folder), `sanitize_text`, `sanitize_file`, `ztds_sanitize`, and similar.
 - Pass-through calls (`guard_read_file`, `guard_exec`, `guard_git_diff`, `audit_context`) count only when they find something to mask. Clean reads are free and keep working after the cap is reached.
 - `restore_text` / `reveal_text` are never counted.
-- When the cap is reached, masking calls return an error that says `Today: 100/100`; output that contains data to mask is withheld, never returned unmasked.
+- When the cap is reached, masking calls return an error that says `Today: 25/25`; output that contains data to mask is withheld, never returned unmasked.
 
 ### `check_status` (agent and full toolsets)
 
@@ -96,7 +96,7 @@ Older tool names keep working in every toolset, so existing setups do not break:
 PrivacyScrubber MCP Server v2.5.11
 Toolset: agent
 Tier: FREE
-Today: 5/100 (resets 00:00 UTC; clean guard_*/audit_context calls are not counted)
+Today: 5/25 (resets 00:00 UTC; clean guard_*/audit_context calls are not counted)
 Input size limit: 15,000 chars (General) / 5,000 chars (Industry trial)
 ```
 
