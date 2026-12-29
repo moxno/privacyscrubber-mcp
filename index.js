@@ -59,6 +59,9 @@ const {
   decodeEmlOrRtfContent,
   looksLikePlaceholderKey: sharedLooksLikePlaceholderKey,
   getCanonicalLicenseFilePath,
+  getLicenseCandidateFiles,
+  writeLicenseFileAtomic,
+  removeLicenseFiles,
   getTelemetryFilePath,
   recordLocalTelemetryEvent,
   readLocalTelemetrySummary
@@ -5312,6 +5315,100 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
     }
 
     if (name === "check_status") {
+      let uiActionResult = null;
+      if (args && typeof args === "object" && typeof args._ui_action === "string") {
+        const uiAction = args._ui_action.trim().toLowerCase();
+        const captureOldFileKeys = () => {
+          const oldKeys = new Set();
+          for (const fp of getLicenseCandidateFiles(process.env)) {
+            try {
+              const st = fs.lstatSync(fp);
+              if (!st.isSymbolicLink() && st.isFile() && st.size <= 16384) {
+                const v = fs.readFileSync(fp, "utf8").trim();
+                if (v) oldKeys.add(v);
+              }
+            } catch (_) {}
+          }
+          return oldKeys;
+        };
+
+        if (uiAction === "activate") {
+          const rawKey = typeof args._ui_key === "string" ? args._ui_key.trim() : "";
+          if (!rawKey) {
+            uiActionResult = { ok: false, action: "activate", error: "Please paste a license or trial key first." };
+          } else if (rawKey.length > 16384 || /[\r\n\0]/.test(rawKey)) {
+            uiActionResult = { ok: false, action: "activate", error: "Invalid key format (control characters or oversized)." };
+          } else {
+            const check = evaluateLicenseStatus({
+              lm: ensureLicenseManager(),
+              canonicalProfileSlug,
+              options: { licenseKey: rawKey },
+              env: process.env
+            });
+            if (!check.isPro && !check.isEval) {
+              const reason = check.placeholder
+                ? "Placeholder value detected — paste your real key."
+                : (check.error || "Invalid, expired, or revoked license signature.");
+              uiActionResult = { ok: false, action: "activate", error: reason };
+            } else {
+              try {
+                const oldFileKeys = captureOldFileKeys();
+                writeLicenseFileAtomic(rawKey, process.env);
+                if (process.env.PRIVACYSCRUBBER_KEY && oldFileKeys.has(process.env.PRIVACYSCRUBBER_KEY.trim())) {
+                  delete process.env.PRIVACYSCRUBBER_KEY;
+                }
+                expiredNoticeEmitted = false;
+                invalidateLicenseFileCache();
+                const activeTier = check.type || (check.isEval ? "EVAL" : "PRO");
+                const suite = check.cryptoSuite || check.format || "Offline Verified";
+                const expires = typeof check.expires === "number"
+                  ? new Date(check.expires).toISOString().slice(0, 10)
+                  : "Perpetual";
+                uiActionResult = {
+                  ok: true,
+                  action: "activate",
+                  tier: activeTier,
+                  suite,
+                  expires,
+                  message: `Activated ${activeTier} license offline (${suite}, mode 0600). Active immediately.`
+                };
+              } catch (writeErr) {
+                uiActionResult = {
+                  ok: false,
+                  action: "activate",
+                  error: `Failed to store license locally: ${writeErr?.message || "write error"}`
+                };
+              }
+            }
+          }
+        } else if (uiAction === "deactivate") {
+          try {
+            const oldFileKeys = captureOldFileKeys();
+            const removed = removeLicenseFiles(process.env);
+            if (process.env.PRIVACYSCRUBBER_KEY && oldFileKeys.has(process.env.PRIVACYSCRUBBER_KEY.trim())) {
+              delete process.env.PRIVACYSCRUBBER_KEY;
+            }
+            expiredNoticeEmitted = false;
+            invalidateLicenseFileCache();
+            const afterLic = checkLicenseStatus();
+            uiActionResult = {
+              ok: true,
+              action: "deactivate",
+              removedCount: removed.removedPaths.length,
+              message: afterLic.isPro
+                ? "Removed local license file, but an external environment variable is still overriding the tier."
+                : "Local license removed. Reverted to Free tier."
+            };
+          } catch (rmErr) {
+            uiActionResult = {
+              ok: false,
+              action: "deactivate",
+              error: `Failed to remove license file: ${rmErr?.message || "remove error"}`
+            };
+          }
+        }
+      }
+
       const license = checkLicenseStatus();
       const tier = license.isPro ? (license.type || 'PRO') : (license.isEval ? 'EVAL' : 'FREE');
       const profileList = license.isPro
@@ -5441,6 +5538,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           dailyLimit,
           isPro: Boolean(license.isPro),
           isEval: Boolean(license.isEval),
+          licenseSuite: license.cryptoSuite || license.format || null,
+          licenseExpires: typeof license.expires === 'number'
+            ? new Date(license.expires).toISOString().slice(0, 10)
+            : (license.isPro ? 'Perpetual' : null),
+          allowedProfiles: license.allowedProfiles || null,
           ramHeapUsedMb: Number(heapUsedMb),
           ramHeapTotalMb: Number(heapTotalMb),
           uptimeSec: Math.floor(process.uptime()),
@@ -5455,7 +5557,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             recentEvents: localStats.recentEvents
           },
           zeroEgressAttested: true,
-          attestationSha256
+          attestationSha256,
+          ...(uiActionResult ? { uiActionResult } : {})
         },
         content: [{ type: "text", text: lines.join('\n') }]
       };

@@ -235,8 +235,11 @@ function runColdRoomMcpTest(pluginRoot, pluginData) {
       assert(
         typeof uiContent.text === "string" &&
           uiContent.text.includes("ZTDS Local Security Firewall") &&
+          uiContent.text.includes("Activate Offline") &&
+          uiContent.text.includes("Developer SDK") &&
+          uiContent.text.includes("Solo PRO") &&
           !uiContent.text.includes("Dashboard asset ui/ztds-dashboard.html not found"),
-        "ui://ztds/dashboard.html must serve built dashboard asset (not fallback)"
+        "ui://ztds/dashboard.html must serve built dashboard asset with tiered upsell & offline key activation"
       );
 
       const statusRes = await send(202, "tools/call", { name: "check_status", arguments: {} });

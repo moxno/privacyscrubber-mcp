@@ -501,6 +501,30 @@ async function main() {
       'print("PY_KRL_AND_FILE_OK")'
     ].join('\n')], { encoding: 'utf8' });
     assert(pyCheck.status === 0 && pyCheck.stdout.includes('PY_KRL_AND_FILE_OK'), `Python server.py resolves ~/.privacyscrubber/license and enforces sub: KRL (${pyCheck.stderr || pyCheck.stdout.trim()})`);
+
+    // 9h. UI offline key activation via check_status (_ui_action) — zero key echo, zero inputSchema leak
+    const uiHome = path.join(root, 'home-ui-key');
+    fs.mkdirSync(uiHome, { recursive: true });
+    const sUi = await runSession({
+      env: { HOME: uiHome, USERPROFILE: uiHome },
+      requests: [
+        { method: 'tools/list', params: {} },
+        call('check_status', { _ui_action: 'activate', _ui_key: 'PS-FAKE-UI-LEAKTEST-0000' }),
+        call('check_status', { _ui_action: 'deactivate' })
+      ]
+    });
+    const csDef = (sUi.responses[0].result?.tools || []).find((t) => t.name === 'check_status') || {};
+    assert(Object.keys(csDef.inputSchema?.properties || {}).length === 0, 'check_status inputSchema must remain empty (zero _ui_key exposure to LLM)');
+    const badActRes = sUi.responses[1].result;
+    const badActRaw = JSON.stringify(badActRes);
+    assert(
+      badActRes?.structuredContent?.uiActionResult?.ok === false &&
+      !badActRaw.includes('PS-FAKE-UI-LEAKTEST-0000') &&
+      !fs.existsSync(path.join(uiHome, '.privacyscrubber', 'license')),
+      'check_status _ui_action=activate rejects invalid key without echoing it or writing disk'
+    );
+    const deactRes = sUi.responses[2].result;
+    assert(deactRes?.structuredContent?.uiActionResult?.ok === true, 'check_status _ui_action=deactivate returns ok: true');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
