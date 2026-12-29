@@ -222,6 +222,26 @@ function runColdRoomMcpTest(pluginRoot, pluginData) {
       for (const reqTool of ["sanitize_text", "reveal_text", "audit_context", "guard_read_file", "guard_exec", "guard_git_diff", "check_status"]) {
         assert(names.has(reqTool), `Missing expected MCP tool in cold-room list: ${reqTool}`);
       }
+      const checkStatusTool = (listRes.tools || []).find((t) => t.name === "check_status");
+      assert.strictEqual(
+        checkStatusTool?._meta?.ui?.resourceUri,
+        "ui://ztds/dashboard.html",
+        "check_status must wire MCP App resourceUri ui://ztds/dashboard.html"
+      );
+
+      const uiRead = await send(201, "resources/read", { uri: "ui://ztds/dashboard.html" });
+      const uiContent = uiRead?.contents?.[0];
+      assert(uiContent && uiContent.mimeType === "text/html;profile=mcp-app", `Expected text/html;profile=mcp-app for ui://ztds/dashboard.html, got ${uiContent?.mimeType}`);
+      assert(
+        typeof uiContent.text === "string" &&
+          uiContent.text.includes("ZTDS Local Security Firewall") &&
+          !uiContent.text.includes("Dashboard asset ui/ztds-dashboard.html not found"),
+        "ui://ztds/dashboard.html must serve built dashboard asset (not fallback)"
+      );
+
+      const statusRes = await send(202, "tools/call", { name: "check_status", arguments: {} });
+      assert(statusRes?.structuredContent?.attestationSha256, "check_status missing structuredContent.attestationSha256");
+      assert(statusRes?.structuredContent?.localStats, "check_status missing structuredContent.localStats");
 
       const scrubRes = await send(3, "tools/call", {
         name: "sanitize_text",
@@ -271,6 +291,7 @@ async function main() {
     "mcp_config.json",
     "hooks.json",
     "package.json",
+    "ui",
     "mcp-shared.cjs",
     "scrubber-core.cjs",
     "ps-license-manager.cjs",

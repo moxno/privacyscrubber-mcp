@@ -370,13 +370,16 @@ export function getSupportedTargets(customWorkspaceDir = null) {
     autoCreate: false
   });
 
-  // 12. Google Antigravity ZTDS Guard Plugin (~/.gemini/config/plugins/ztds-guard/mcp_config.json)
+  // 12. Google Antigravity Plugin (canonical: plugins/privacyscrubber; legacy fallback: plugins/ztds-guard)
+  const agyPrimaryPath = path.join(home, '.gemini', 'config', 'plugins', 'privacyscrubber', 'mcp_config.json');
+  const agyLegacyPath = path.join(home, '.gemini', 'config', 'plugins', 'ztds-guard', 'mcp_config.json');
+  const useAgyLegacy = !fs.existsSync(agyPrimaryPath) && fs.existsSync(agyLegacyPath);
   targets.push({
     id: 'antigravity',
-    name: 'Google Antigravity (ztds-guard)',
-    path: path.join(home, '.gemini', 'config', 'plugins', 'ztds-guard', 'mcp_config.json'),
+    name: useAgyLegacy ? 'Google Antigravity (ztds-guard legacy)' : 'Google Antigravity (privacyscrubber)',
+    path: useAgyLegacy ? agyLegacyPath : agyPrimaryPath,
     serverKey: 'mcpServers',
-    entryName: 'ztds',
+    entryName: useAgyLegacy ? 'ztds' : 'guard',
     snippet: MCP_CONFIG_SNIPPET,
     autoCreate: false
   });
@@ -693,7 +696,7 @@ Options:
   --claude-code   Configure Claude Code CLI (~/.claude.json)
   --vscode        Configure VS Code Native MCP (.vscode/mcp.json)
   --zed           Configure Zed IDE (~/.config/zed/settings.json)
-  --antigravity   Configure Google Antigravity ztds-guard (~/.gemini/config/plugins/ztds-guard/mcp_config.json)
+  --antigravity   Configure Google Antigravity plugin (~/.gemini/config/plugins/privacyscrubber/mcp_config.json)
   --codex         Configure OpenAI Codex CLI (~/.codex/config.toml)
   --gemini-cli    Configure Gemini CLI (~/.gemini/settings.json)
   --opencode      Configure OpenCode (~/.config/opencode/opencode.json)

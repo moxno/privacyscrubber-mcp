@@ -242,7 +242,8 @@ function getIdeMcpConfigTargets(cwd = process.cwd(), env = process.env, platform
       ? path.join(e.APPDATA || path.join(home, 'AppData', 'Roaming'), 'Zed', 'settings.json')
       : path.join(home, '.config', 'zed', 'settings.json');
     targets.push({ id: 'zed', path: zedPath, serverKey: 'context_servers' });
-    targets.push({ id: 'antigravity', path: path.join(home, '.gemini', 'config', 'plugins', 'ztds-guard', 'mcp_config.json'), serverKey: 'mcpServers', entryName: 'ztds' });
+    targets.push({ id: 'antigravity', path: path.join(home, '.gemini', 'config', 'plugins', 'privacyscrubber', 'mcp_config.json'), serverKey: 'mcpServers', entryName: 'guard' });
+    targets.push({ id: 'antigravity-legacy', path: path.join(home, '.gemini', 'config', 'plugins', 'ztds-guard', 'mcp_config.json'), serverKey: 'mcpServers', entryName: 'ztds' });
     const codexHome = (e.CODEX_HOME && String(e.CODEX_HOME).trim()) ? path.resolve(String(e.CODEX_HOME).trim()) : path.join(home, '.codex');
     targets.push({ id: 'codex', path: path.join(codexHome, 'config.toml'), format: 'toml', serverKey: 'mcp_servers', entryName: 'privacyscrubber' });
   }
@@ -285,7 +286,7 @@ function extractLicenseKeyFromIdeTarget(target, rawText) {
     const serverKey = target.serverKey || 'mcpServers';
     const bucket = parsed && typeof parsed === 'object' ? parsed[serverKey] : null;
     const entryObj = bucket && typeof bucket === 'object'
-      ? (bucket[entry] || bucket.privacyscrubber || bucket['privacyscrubber-mcp'] || bucket['ztds-guard'] || bucket.ztds)
+      ? (bucket[entry] || bucket.guard || bucket.privacyscrubber || bucket['privacyscrubber-mcp'] || bucket['ztds-guard'] || bucket.ztds)
       : null;
     const envObj = entryObj && typeof entryObj === 'object'
       ? ((entryObj.env && typeof entryObj.env === 'object' ? entryObj.env : null) ||
@@ -1664,6 +1665,221 @@ function psr2Lines(r) {
   ];
 }
 
+const TELEMETRY_MAX_BYTES = 512 * 1024;
+const TELEMETRY_KEEP_LINES = 1500;
+const TELEMETRY_MAX_ENTITIES = 32;
+const TELEMETRY_KEY_RX = /^[A-Z][A-Z0-9_]{0,47}$/;
+const TELEMETRY_SAFE_TOKEN_RX = /^[A-Za-z0-9_.:-]{1,64}$/;
+const TELEMETRY_ALLOWED_RISKS = new Set(['CLEAN', 'LOW', 'MODERATE', 'HIGH', 'CRITICAL']);
+const TELEMETRY_ALLOWED_SOURCES = new Set(['mcp', 'hook', 'cli']);
+const TELEMETRY_ALLOWED_EVENTS = new Set([
+  'sanitize',
+  'audit',
+  'redact',
+  'guard_read',
+  'guard_exec',
+  'guard_diff',
+  'guard_patch',
+  'mask_path',
+  'hook_deny',
+  'session_reset'
+]);
+
+function getTelemetryFilePath(env = process.env) {
+  const e = env || process.env;
+  if (e.PRIVACYSCRUBBER_TELEMETRY_FILE && String(e.PRIVACYSCRUBBER_TELEMETRY_FILE).trim()) {
+    return path.resolve(String(e.PRIVACYSCRUBBER_TELEMETRY_FILE).trim());
+  }
+  if (e.PLUGIN_DATA && String(e.PLUGIN_DATA).trim()) {
+    return path.resolve(String(e.PLUGIN_DATA).trim(), 'telemetry.jsonl');
+  }
+  const home = resolveHomeDir(e);
+  if (!home) return '';
+  return path.resolve(home, '.privacyscrubber', 'telemetry.jsonl');
+}
+
+function sanitizeTelemetryEntities(rawEntities) {
+  if (!rawEntities || typeof rawEntities !== 'object' || Array.isArray(rawEntities)) {
+    return {};
+  }
+  const out = {};
+  let added = 0;
+  for (const [k, v] of Object.entries(rawEntities)) {
+    if (added >= TELEMETRY_MAX_ENTITIES) break;
+    const key = String(k || '').trim().toUpperCase();
+    if (!TELEMETRY_KEY_RX.test(key)) continue;
+    const num = Number(v);
+    if (!Number.isFinite(num) || num <= 0) continue;
+    out[key] = Math.min(1000000, Math.floor(num));
+    added++;
+  }
+  return out;
+}
+
+function sanitizeTelemetryEvent(evt) {
+  if (!evt || typeof evt !== 'object') return null;
+  const tsRaw = typeof evt.ts === 'string' && !Number.isNaN(Date.parse(evt.ts))
+    ? new Date(evt.ts).toISOString()
+    : new Date().toISOString();
+  const srcRaw = String(evt.src || 'mcp').trim().toLowerCase();
+  const src = TELEMETRY_ALLOWED_SOURCES.has(srcRaw) ? srcRaw : 'mcp';
+  const evRaw = String(evt.event || 'sanitize').trim().toLowerCase();
+  const event = TELEMETRY_ALLOWED_EVENTS.has(evRaw) ? evRaw : 'sanitize';
+  const profileRaw = String(evt.profile || '').trim();
+  const profile = TELEMETRY_SAFE_TOKEN_RX.test(profileRaw) ? profileRaw : '';
+  const toolRaw = String(evt.tool || '').trim();
+  const tool = TELEMETRY_SAFE_TOKEN_RX.test(toolRaw) ? toolRaw : '';
+  const ruleRaw = String(evt.rule || '').trim();
+  const rule = TELEMETRY_SAFE_TOKEN_RX.test(ruleRaw) ? ruleRaw : '';
+  const entities = sanitizeTelemetryEntities(evt.entities);
+  const entitySum = Object.values(entities).reduce((a, b) => a + b, 0);
+  const totalRaw = Number(evt.total);
+  const total = Number.isFinite(totalRaw) && totalRaw >= 0
+    ? Math.min(1000000, Math.floor(totalRaw))
+    : entitySum;
+  const riskRaw = String(evt.risk || (total > 0 ? 'MODERATE' : 'CLEAN')).trim().toUpperCase();
+  const risk = TELEMETRY_ALLOWED_RISKS.has(riskRaw) ? riskRaw : (total > 0 ? 'MODERATE' : 'CLEAN');
+  const msRaw = Number(evt.ms);
+  const ms = Number.isFinite(msRaw) && msRaw >= 0 ? Math.min(600000, Math.round(msRaw)) : 0;
+
+  // Strict allowlist: NEVER store raw text, paths, filenames, commands, or tokens.
+  const record = { ts: tsRaw, src, event };
+  if (profile) record.profile = profile;
+  if (tool) record.tool = tool;
+  if (rule) record.rule = rule;
+  if (Object.keys(entities).length > 0) record.entities = entities;
+  record.total = total;
+  record.risk = risk;
+  if (ms > 0) record.ms = ms;
+  return record;
+}
+
+function recordLocalTelemetryEvent(evt, env = process.env) {
+  try {
+    const filePath = getTelemetryFilePath(env);
+    if (!filePath) return false;
+    const record = sanitizeTelemetryEvent(evt);
+    if (!record) return false;
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    }
+    try {
+      const lst = fs.lstatSync(filePath);
+      if (lst.isSymbolicLink() || !lst.isFile()) return false;
+    } catch (statErr) {
+      if (!statErr || statErr.code !== 'ENOENT') return false;
+    }
+    fs.appendFileSync(filePath, JSON.stringify(record) + '\n', { encoding: 'utf8', mode: 0o600 });
+    try { fs.chmodSync(filePath, 0o600); } catch (_) {}
+
+    // Auto-trim if file exceeds 512 KB (keep newest 1,500 lines atomically)
+    try {
+      const st = fs.statSync(filePath);
+      if (st.size > TELEMETRY_MAX_BYTES) {
+        const lines = fs.readFileSync(filePath, 'utf8').split('\n').filter(Boolean);
+        const kept = lines.slice(-TELEMETRY_KEEP_LINES).join('\n') + '\n';
+        const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(tmpPath, kept, { encoding: 'utf8', mode: 0o600 });
+        fs.renameSync(tmpPath, filePath);
+      }
+    } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+function emptyTelemetryBucket() {
+  return { calls: 0, entitiesMasked: 0, hookBlocks: 0, byCategory: {}, byTool: {} };
+}
+
+function addEventToBucket(bucket, ev) {
+  const isBlock = ev.src === 'hook' || ev.event === 'hook_deny';
+  if (isBlock) {
+    bucket.hookBlocks += Math.max(1, Number(ev.total) || 1);
+  } else if (ev.event !== 'session_reset') {
+    bucket.calls += 1;
+    if (ev.event !== 'audit') {
+      bucket.entitiesMasked += Math.max(0, Number(ev.total) || 0);
+    }
+  }
+  const toolKey = ev.tool || (isBlock ? 'hook_guard' : ev.event);
+  if (toolKey) {
+    bucket.byTool[toolKey] = (bucket.byTool[toolKey] || 0) + 1;
+  }
+  if (!isBlock && ev.event !== 'audit' && ev.entities && typeof ev.entities === 'object') {
+    for (const [k, v] of Object.entries(ev.entities)) {
+      bucket.byCategory[k] = (bucket.byCategory[k] || 0) + (Number(v) || 0);
+    }
+  }
+}
+
+function readLocalTelemetrySummary(env = process.env) {
+  const filePath = getTelemetryFilePath(env);
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  const dailyMap = new Map();
+  const dailySeries = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
+    const dateKey = d.toISOString().slice(0, 10);
+    const entry = { date: dateKey, calls: 0, entities: 0, blocks: 0 };
+    dailyMap.set(dateKey, entry);
+    dailySeries.push(entry);
+  }
+  const today = emptyTelemetryBucket();
+  const last7d = emptyTelemetryBucket();
+  const allTime = emptyTelemetryBucket();
+  const parsed = [];
+
+  try {
+    if (filePath && fs.existsSync(filePath)) {
+      const lst = fs.lstatSync(filePath);
+      if (!lst.isSymbolicLink() && lst.isFile() && lst.size <= TELEMETRY_MAX_BYTES * 2) {
+        const raw = fs.readFileSync(filePath, 'utf8');
+        const lines = raw.split('\n');
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          let obj;
+          try { obj = JSON.parse(trimmed); } catch (_) { continue; }
+          const ev = sanitizeTelemetryEvent(obj);
+          if (!ev) continue;
+          parsed.push(ev);
+          const dateKey = ev.ts.slice(0, 10);
+          addEventToBucket(allTime, ev);
+          if (dailyMap.has(dateKey)) {
+            addEventToBucket(last7d, ev);
+            const dayEntry = dailyMap.get(dateKey);
+            if (ev.src === 'hook' || ev.event === 'hook_deny') {
+              dayEntry.blocks += Math.max(1, Number(ev.total) || 1);
+            } else if (ev.event !== 'session_reset') {
+              dayEntry.calls += 1;
+              if (ev.event !== 'audit') {
+                dayEntry.entities += Math.max(0, Number(ev.total) || 0);
+              }
+            }
+          }
+          if (dateKey === todayStr) {
+            addEventToBucket(today, ev);
+          }
+        }
+      }
+    }
+  } catch (_) {}
+
+  const recentEvents = parsed.slice(-15).reverse();
+  return {
+    filePath,
+    today,
+    last7d,
+    allTime,
+    dailySeries,
+    recentEvents
+  };
+}
+
 module.exports = {
   FREE_TIER_DAILY_LIMIT,
   EVAL_TIER_DAILY_LIMIT,
@@ -1709,5 +1925,8 @@ module.exports = {
   resolveConfigPath,
   loadCustomRulesFromDisk,
   loadConfigExclusionsFromDisk,
-  decodeEmlOrRtfContent
+  decodeEmlOrRtfContent,
+  getTelemetryFilePath,
+  recordLocalTelemetryEvent,
+  readLocalTelemetrySummary
 };

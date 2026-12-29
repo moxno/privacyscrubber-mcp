@@ -57,7 +57,10 @@ const {
   invalidateLicenseFileCache,
   decodeEmlOrRtfContent,
   looksLikePlaceholderKey: sharedLooksLikePlaceholderKey,
-  getCanonicalLicenseFilePath
+  getCanonicalLicenseFilePath,
+  getTelemetryFilePath,
+  recordLocalTelemetryEvent,
+  readLocalTelemetrySummary
 } = mcpShared;
 
 // Version is sourced from mcp-server/package.json.
@@ -2642,6 +2645,15 @@ const ALL_TOOLS = [
           idempotentHint: true,
           openWorldHint: false
         },
+        _meta: {
+          ui: { resourceUri: "ui://ztds/dashboard.html" },
+          "com.google.antigravity/ui": {
+            entrypoints: [
+              { type: "aux_pane", title: "ZTDS Firewall" },
+              { type: "global", title: "ZTDS Firewall" }
+            ]
+          }
+        },
         inputSchema: {
           type: "object",
           properties: {},
@@ -3512,6 +3524,13 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => {
         mimeType: "application/json"
       },
       {
+        uri: "ui://ztds/dashboard.html",
+        name: "ZTDS Firewall Live Dashboard",
+        description: "Interactive Antigravity MCP App displaying zero-PII sanitization metrics, hook interceptions, RAM vault status, and session controls.",
+        mimeType: "text/html;profile=mcp-app",
+        _meta: { ui: { prefersBorder: false } }
+      },
+      {
         uri: "mcp://privacyscrubber/profiles/catalog",
         name: "ZTDS 30 Industry Profiles Catalog",
         description: "Complete directory of all 30 specialized PrivacyScrubber PII & secrets detection profiles and regulatory coverage.",
@@ -3565,6 +3584,7 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     };
   }
   if (uri === "ztds://session/telemetry") {
+    const localStats = readLocalTelemetrySummary(process.env);
     return {
       contents: [
         {
@@ -3575,8 +3595,40 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
             version: MCP_VERSION,
             activeSessions: agentSessions.size,
             maxSessions: MAX_CONCURRENT_SESSIONS,
-            zeroEgressAttested: true
+            zeroEgressAttested: true,
+            localStats: {
+              today: localStats.today,
+              last7d: localStats.last7d,
+              allTime: localStats.allTime
+            }
           }, null, 2)
+        }
+      ]
+    };
+  }
+  if (uri === "ui://ztds/dashboard.html") {
+    let html = "";
+    const candidates = [
+      process.env.ZTDS_DASHBOARD_HTML,
+      path.resolve(__dirname, "ui", "ztds-dashboard.html"),
+    ].filter(Boolean);
+    for (const p of candidates) {
+      try {
+        if (fs.existsSync(p) && fs.statSync(p).isFile()) {
+          html = fs.readFileSync(p, "utf8");
+          break;
+        }
+      } catch (_) {}
+    }
+    if (!html) {
+      html = "<!doctype html><html><head><meta charset='utf-8'><title>ZTDS Firewall</title></head><body style='font-family:system-ui,sans-serif;padding:24px'><h2>ZTDS Local Security Firewall</h2><p>Dashboard asset ui/ztds-dashboard.html not found. Run check_status for text telemetry.</p></body></html>";
+    }
+    return {
+      contents: [
+        {
+          uri,
+          mimeType: "text/html;profile=mcp-app",
+          text: html
         }
       ]
     };
@@ -4464,6 +4516,15 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
   }
   summary.push('', 'Masked content (placeholders like [EMAIL_1] restore with restore_text in the same session):', '', ...outputBlocks);
   const receiptMd = formatAuditReceipt(telemetry, true, false, 15000, false, license);
+  recordLocalTelemetryEvent({
+    src: 'mcp',
+    event: 'mask_path',
+    tool: 'mask_path',
+    profile: profCheck.profile || 'General',
+    entities: telemetry.entities,
+    total: totalMasked,
+    risk: telemetry.riskLevel
+  }, process.env);
 
   return {
     structuredContent: {
@@ -4483,6 +4544,7 @@ async function maskDirectoryPath(args, rawPath, resolvedDir) {
 }
 
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  const __psCallStartMs = Date.now();
   ensureEngineInitialized();
   invalidateConfigJsonCache({ onlyMissing: true });
   invalidateLicenseFileCache({ onlyMissing: true });
@@ -4564,6 +4626,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       if (limitStatus.blocked) {
         return buildDailyLimitBlockedResponse(limitStatus);
       }
+      recordLocalTelemetryEvent({
+        src: 'mcp',
+        event: 'audit',
+        tool: 'audit_context',
+        profile: targetProfile,
+        entities: telemetry.entities,
+        total: telemetry.totalDetected,
+        risk: telemetry.riskLevel,
+        ms: Date.now() - __psCallStartMs
+      }, process.env);
 
       const truncLicNotice = wasTruncated ? formatTruncationLicenseNotice(license) : '';
       const structuredAudit = {
@@ -4705,6 +4777,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, currentSession);
       const telemetry = buildCisoAuditTelemetry(presentTokens);
       const receiptMd = formatAuditReceipt(telemetry, compact, truncation || wasTruncated, charLimit, verbose_receipt);
+      recordLocalTelemetryEvent({
+        src: 'mcp',
+        event: 'sanitize',
+        tool: request.params.name === 'mask_text' ? 'mask_text' : 'sanitize_text',
+        profile: finalProfile,
+        entities: telemetry.entities,
+        total: telemetry.totalCount,
+        risk: telemetry.riskLevel,
+        ms: Date.now() - __psCallStartMs
+      }, process.env);
 
       return {
         structuredContent: {
@@ -5001,6 +5083,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       const presentTokens = collectPresentTokens(scrubbedText, newTokens, targetSession);
       const telemetry = buildCisoAuditTelemetry(presentTokens);
       const receiptMd = formatAuditReceipt(telemetry, compact, truncation || wasTruncated, charLimit, verbose_receipt);
+      recordLocalTelemetryEvent({
+        src: 'mcp',
+        event: 'sanitize',
+        tool: 'sanitize_file',
+        profile: finalProfile,
+        entities: telemetry.entities,
+        total: telemetry.totalCount,
+        risk: telemetry.riskLevel,
+        ms: Date.now() - __psCallStartMs
+      }, process.env);
 
       const structuredFile = {
         scrubbedText,
@@ -5131,6 +5223,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           }
 
           safeWriteFileNoFollow(resolvedRedactPath, result.scrubbedText, { label: "redacted file" });
+          recordLocalTelemetryEvent({
+            src: 'mcp',
+            event: 'redact',
+            tool: 'redact_file',
+            profile: targetProfile,
+            entities: counts,
+            total: tokenCount,
+            risk: tokenCount > 0 ? (tokenCount >= 5 ? 'CRITICAL' : 'MODERATE') : 'CLEAN',
+            ms: Date.now() - __psCallStartMs
+          }, process.env);
 
           return {
             content: [{
@@ -5239,12 +5341,30 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       const metricsSummary = getSessionMetricsSummary();
+      const localStats = readLocalTelemetrySummary(process.env);
       const mem = process.memoryUsage();
       const heapUsedMb = (mem.heapUsed / (1024 * 1024)).toFixed(1);
       const heapTotalMb = (mem.heapTotal / (1024 * 1024)).toFixed(1);
       const ramMetric = `${heapUsedMb} MB / ${heapTotalMb} MB (Heap)`;
+      let totalTokensInRam = 0;
+      for (const sess of agentSessions.values()) {
+        if (sess && sess.map) totalTokensInRam += Object.keys(sess.map).length;
+      }
       const todayStr = new Date().toISOString().split('T')[0];
       const diskUsage = readUsageStateFromDisk(getUsageFilePath(process.env), todayStr, { checkWritable: false });
+      const dailyUsed = license.isPro ? 0 : (license.isEval ? (diskUsage.ok ? diskUsage.evalCount : 0) : (diskUsage.ok ? diskUsage.count : FREE_TIER_DAILY_LIMIT));
+      const dailyLimit = license.isPro ? null : (license.isEval ? EVAL_TIER_DAILY_LIMIT : FREE_TIER_DAILY_LIMIT);
+      const localStatsLine = `Local Stats (7d / All-Time): ${localStats.last7d.entitiesMasked} masked, ${localStats.last7d.hookBlocks} hook blocks | ${localStats.allTime.entitiesMasked} masked, ${localStats.allTime.hookBlocks} hook blocks`;
+      const attestationPayload = JSON.stringify({
+        v: MCP_VERSION,
+        tier,
+        today: localStats.today,
+        last7d: localStats.last7d,
+        allTime: localStats.allTime,
+        tokensInRam: totalTokensInRam,
+        zeroEgressAttested: true
+      });
+      const attestationSha256 = crypto.createHash('sha256').update(attestationPayload, 'utf8').digest('hex');
       const requestLine = license.isPro
         ? `Today: unlimited (licensed)`
         : (license.isEval
@@ -5273,6 +5393,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         `Custom rules: ${rulesStatus}`,
         `Config file: ${configPathSnippet}`,
         `Metrics: ${metricsSummary}`,
+        localStatsLine,
         `RAM Heap: ${ramMetric}`
       ];
 
@@ -5309,6 +5430,31 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       );
 
       return {
+        structuredContent: {
+          version: MCP_VERSION,
+          toolset: activeToolset,
+          tier,
+          keySource: license.source || 'none',
+          dailyUsed,
+          dailyLimit,
+          isPro: Boolean(license.isPro),
+          isEval: Boolean(license.isEval),
+          ramHeapUsedMb: Number(heapUsedMb),
+          ramHeapTotalMb: Number(heapTotalMb),
+          uptimeSec: Math.floor(process.uptime()),
+          activeSessions: agentSessions.size,
+          tokensInRam: totalTokensInRam,
+          sessionMetricsSummary: metricsSummary,
+          localStats: {
+            today: localStats.today,
+            last7d: localStats.last7d,
+            allTime: localStats.allTime,
+            dailySeries: localStats.dailySeries,
+            recentEvents: localStats.recentEvents
+          },
+          zeroEgressAttested: true,
+          attestationSha256
+        },
         content: [{ type: "text", text: lines.join('\n') }]
       };
     }
@@ -5583,6 +5729,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return prependBlockedNote(buildDailyLimitBlockedResponse(limitStatus), `The command ran (exit code ${exitCode}), but its output contains data to mask, so it is withheld.`);
       }
       const receiptMd = formatAuditReceipt(telemetry, false, (truncCmd || truncOut || truncErr), charLimit, verbose_receipt);
+      recordLocalTelemetryEvent({
+        src: 'mcp',
+        event: 'guard_exec',
+        tool: 'guard_exec',
+        profile: targetProfile,
+        entities: telemetry.entities,
+        total: tokenCount,
+        risk: telemetry.riskLevel,
+        ms: Date.now() - __psCallStartMs
+      }, process.env);
 
       const responseText = `[Zero-Trust Agentic Guard: Exec: ${resCommand.scrubbedText.split(/\s+/)[0]}]\n` +
         `Command: ${resCommand.scrubbedText}\n` +
@@ -5706,6 +5862,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return buildDailyLimitBlockedResponse(readLimitStatus);
       }
       const receiptMd = formatAuditReceipt(telemetry, false, readTruncation || wasCharTruncated, charLimit, verbose_receipt);
+      recordLocalTelemetryEvent({
+        src: 'mcp',
+        event: 'guard_read',
+        tool: 'guard_read_file',
+        profile: targetProfile,
+        entities: telemetry.entities,
+        total: telemetry.totalCount,
+        risk: telemetry.riskLevel,
+        ms: Date.now() - __psCallStartMs
+      }, process.env);
 
       const responseText = `[Zero-Trust Agentic Guard: File Read: ${path.basename(resolvedPath)}]\n` +
         `Path: ${resolvedPath}\n` +
@@ -5793,6 +5959,16 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return buildDailyLimitBlockedResponse(diffLimitStatus);
       }
       const isFreeDiffTruncated = !license.isPro && (truncation || wasTruncated);
+      recordLocalTelemetryEvent({
+        src: 'mcp',
+        event: 'guard_diff',
+        tool: 'guard_git_diff',
+        profile: targetProfile,
+        entities: telemetry.entities,
+        total: telemetry.totalCount,
+        risk: telemetry.riskLevel,
+        ms: Date.now() - __psCallStartMs
+      }, process.env);
       const receiptMd = formatAuditReceipt(telemetry, false, isFreeDiffTruncated, charLimit, verbose_receipt, license);
       const capNotice = wasLicensedDiffCapped
         ? `\n\n[Note: Git diff output capped at ${MAX_LICENSED_GIT_DIFF_CHARS.toLocaleString()} of ${totalDiffChars.toLocaleString()} chars to stay within MCP stdio frame limits. Pass staged:true or inspect specific files via guard_read_file.]`
@@ -5872,6 +6048,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         }
 
         safeWriteFileNoFollow(resolvedPath, authenticContent, { label: 'file_path' });
+        recordLocalTelemetryEvent({
+          src: 'mcp',
+          event: 'guard_patch',
+          tool: 'guard_apply_patch',
+          total: restored.restoredCount || 0,
+          risk: (restored.restoredCount || 0) > 0 ? 'MODERATE' : 'CLEAN',
+          ms: Date.now() - __psCallStartMs
+        }, process.env);
 
         return {
           content: [{
@@ -6702,6 +6886,16 @@ Before reading sensitive files, running terminal commands that may print credent
       const receiptHex = crypto.createHash("sha256").update(scrubbedText).digest("hex").slice(0, 16).toUpperCase();
       const auditReceipt = `ZTDS-RECEIPT-${receiptHex}`;
       const executionUs = Math.max(1, Math.round(Number(process.hrtime.bigint() - startUs) / 1000));
+      recordLocalTelemetryEvent({
+        src: 'mcp',
+        event: 'sanitize',
+        tool: 'ztds_sanitize',
+        profile: finalProfile,
+        entities: telemetry.entities,
+        total: entitiesMasked,
+        risk: telemetry.riskLevel,
+        ms: Math.max(1, Math.round(executionUs / 1000))
+      }, process.env);
 
       const lines = [
         scrubbedText,
@@ -6821,6 +7015,16 @@ Before reading sensitive files, running terminal commands that may print credent
         return buildDailyLimitBlockedResponse(limitStatus);
       }
       const riskLevel = totalEntitiesFound === 0 ? "CLEAN" : totalEntitiesFound < 5 ? "MODERATE" : "CRITICAL";
+      recordLocalTelemetryEvent({
+        src: 'mcp',
+        event: 'audit',
+        tool: 'ztds_audit',
+        profile: targetProfile,
+        entities: telemetry.entities,
+        total: totalEntitiesFound,
+        risk: riskLevel,
+        ms: Date.now() - __psCallStartMs
+      }, process.env);
       const breakdown = telemetry.entities || {};
       const contentHash = `sha256:${crypto.createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
       const rfcCompliance = {

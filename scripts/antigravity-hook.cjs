@@ -1,9 +1,55 @@
 #!/usr/bin/env node
 "use strict";
 
+const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 const MAX_STDIN_BYTES = 1024 * 1024;
+const TELEMETRY_MAX_BYTES = 512 * 1024;
+const TELEMETRY_KEEP_LINES = 1500;
+
+function recordHookDeny(tool, rule) {
+  try {
+    const filePath =
+      (process.env.PRIVACYSCRUBBER_TELEMETRY_FILE && String(process.env.PRIVACYSCRUBBER_TELEMETRY_FILE).trim()) ||
+      (process.env.PLUGIN_DATA && String(process.env.PLUGIN_DATA).trim()
+        ? path.join(String(process.env.PLUGIN_DATA).trim(), "telemetry.jsonl")
+        : path.join(os.homedir(), ".privacyscrubber", "telemetry.jsonl"));
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    }
+    try {
+      const lst = fs.lstatSync(filePath);
+      if (lst.isSymbolicLink() || !lst.isFile()) return;
+    } catch (statErr) {
+      if (!statErr || statErr.code !== "ENOENT") return;
+    }
+    // Strict non-PII record: never store paths, filenames, or commands.
+    const record = {
+      ts: new Date().toISOString(),
+      src: "hook",
+      event: "hook_deny",
+      tool: String(tool || "unknown").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 48) || "unknown",
+      rule: String(rule || "policy").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 48) || "policy",
+      total: 1,
+      risk: "CRITICAL",
+    };
+    fs.appendFileSync(filePath, JSON.stringify(record) + "\n", { encoding: "utf8", mode: 0o600 });
+    try { fs.chmodSync(filePath, 0o600); } catch (_) {}
+    try {
+      const st = fs.statSync(filePath);
+      if (st.size > TELEMETRY_MAX_BYTES) {
+        const lines = fs.readFileSync(filePath, "utf8").split("\n").filter(Boolean);
+        const kept = lines.slice(-TELEMETRY_KEEP_LINES).join("\n") + "\n";
+        const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+        fs.writeFileSync(tmpPath, kept, { encoding: "utf8", mode: 0o600 });
+        fs.renameSync(tmpPath, filePath);
+      }
+    } catch (_) {}
+  } catch (_) {}
+}
 
 const SENSITIVE_FILE_RX =
   /(?:^|\/)(?:\.env(?:\.[a-zA-Z0-9._-]+)?|\.en[?*\[]|\.env[*?\[]|\.e[?*\[]v|\.\?nv|\*\.env|id_rsa(?:\.[a-z0-9]+)?|id_rs[?*\[]|id_ed25519(?:\.[a-z0-9]+)?|id_ed2551[?*\[]|id_ecdsa(?:\.[a-z0-9]+)?|id_ecds[?*\[]|id_dsa(?:\.[a-z0-9]+)?|.*\.pem|.*\.key|.*\.p12|.*\.pfx|.*\.jks|.*\.keystore|.*\.kdbx|\.aws\/(?:credentials|config|[*?\[]+)|\.kube\/config|\.docker\/config\.json|\.git-credentials|\.npmrc|\.pypirc|\.netrc|\.pgpass|\.my\.cnf|application_default_credentials\.json|.*service[-_]?account.*\.json|.*credentials.*\.json|(?:.*)?terraform\.tfstate(?:\.backup)?|\*\.tfstate|.*\.tfvars(?:\.json)?|\.vault-token|.*secret.*\.(?:json|ya?ml|env|txt|toml)|\.privacyscrubber\/license(?:\.key)?|license\.key)$/i;
@@ -113,6 +159,7 @@ function evaluatePayload(raw) {
     ).trim();
     if (isSensitiveFile(candidatePath)) {
       const base = path.posix.basename(normalizeCandidatePath(candidatePath));
+      recordHookDeny(toolName || "read_file", "sensitive_file_read");
       respond({
         decision: "deny",
         reason: `Blocked by PrivacyScrubber ZTDS policy: Direct read of sensitive file '${base}' risks credential egress. Call 'mcp_privacyscrubber_guard_guard_read_file' (or 'sanitize_file') to tokenize secrets in local RAM first.`,
@@ -132,6 +179,14 @@ function evaluatePayload(raw) {
         SHELL_INLINE_INTERP_RX.test(candidateCmd)) &&
       !hasOnlySafeTemplateRefs(candidateCmd)
     ) {
+      const ruleName = SHELL_ENV_DUMP_RX.test(candidateCmd)
+        ? "shell_env_dump"
+        : SHELL_GIT_BLOB_RX.test(candidateCmd)
+        ? "shell_git_secret"
+        : SHELL_INLINE_INTERP_RX.test(candidateCmd)
+        ? "shell_inline_secret"
+        : "shell_secret_read";
+      recordHookDeny(toolName || "run_command", ruleName);
       respond({
         decision: "deny",
         reason:
