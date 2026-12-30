@@ -2,7 +2,7 @@
   "$schema": "https://glama.ai/mcp/schemas/server.json",
   "maintainers": ["moxno"],
   "name": "privacyscrubber-mcp",
-  "description": "Zero-Trust local PII masking, secrets redaction, and compliance reports for Claude Desktop and Cursor.",
+  "description": "Zero-Trust local PII masking, secrets redaction, and compliance reports for Claude, Cursor, Antigravity, Codex, and Windsurf.",
   "type": "mcp_server",
   "status": "stable",
   "transport": ["stdio"],

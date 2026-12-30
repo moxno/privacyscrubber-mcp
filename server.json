@@ -2,18 +2,18 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.moxno/privacyscrubber-mcp",
   "title": "PrivacyScrubber PII Masking MCP",
-  "description": "Local PII & secrets firewall for Claude, Cursor, Windsurf & AI agents. Masks & restores in memory.",
+  "description": "Local PII & secrets firewall: Claude, Cursor, Antigravity, Codex & Windsurf. In-RAM mask & restore.",
   "websiteUrl": "https://privacyscrubber.com/pii-mcp/?utm_source=mcp_registry&utm_medium=server_json&utm_campaign=mcp_docs",
   "repository": {
     "url": "https://github.com/moxno/privacyscrubber-mcp",
     "source": "github"
   },
-  "version": "2.5.11",
+  "version": "2.5.12",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@privacyscrubber/mcp-server",
-      "version": "2.5.11",
+      "version": "2.5.12",
       "registryBaseUrl": "https://registry.npmjs.org",
       "runtimeHint": "npx",
       "transport": {
@@ -32,7 +32,7 @@
     {
       "registryType": "pypi",
       "identifier": "privacyscrubber-mcp",
-      "version": "2.5.11",
+      "version": "2.5.12",
       "registryBaseUrl": "https://pypi.org",
       "runtimeHint": "uvx",
       "transport": {

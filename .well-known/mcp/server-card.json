@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "privacyscrubber/pii-masking-mcp",
-    "version": "2.5.11",
+    "version": "2.5.12",
     "websiteUrl": "https://privacyscrubber.com/pii-mcp/",
     "standardSpecificationUrl": "https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/",
     "standardDraft": "draft-sibiryakov-ztds-protocol-02",
@@ -20,7 +20,7 @@
     "conformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-WEB-D0EA62",
     "mcpConformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-MCP--D69F04",
     "pricing": {
-      "free": "$0 (25 masking calls/day (12,000 chars General / 2,000 chars across 29 specialized profiles per call); 30 industry profiles total on Web/Extension; local session quota on SDK/MCP)",
+      "free": "$0 (25 masking calls/day (15,000 chars General / 2,000 chars across 29 specialized profiles per call); 30 industry profiles total on Web/Extension; local session quota on SDK/MCP)",
       "pro": "$15/mo or $110 Lifetime",
       "teams": "$99/mo flat or $1,000/yr (unlimited company seats)",
       "developerSdk": "$299/mo or $2,990/yr (unlimited backend nodes)"
@@ -46,7 +46,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 12,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -90,7 +90,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 12,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -214,7 +214,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 12,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -261,7 +261,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 12,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -307,7 +307,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 12,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -772,7 +772,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 12,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -896,7 +896,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 12,000 chars), or 29 specialized industry privacy profiles (30 total with General; 2,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; 2,000-char Free trial per call (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -983,7 +983,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 12,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -1046,7 +1046,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "The detection profile to use. Available: 'General' (Free, 12,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "The detection profile to use. Available: 'General' (Free, 15,000 chars), or 29 specialized industry profiles (30 industry profiles total with General; 2,000 chars Free trial quota; unlimited on PRO/TEAMS/SDK): 'Dev' (Engineering/Code), 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -1116,7 +1116,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 12,000 chars), or 29 specialized industry privacy profiles (30 total with General; 2,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; 2,000-char Free trial per call (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -1205,7 +1205,7 @@
           },
           "profile": {
             "type": "string",
-            "description": "Privacy profile to use. 'General' (Free up to 12,000 chars), or 29 specialized industry privacy profiles (30 total with General; 2,000-char Free trial per local MCP session (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
+            "description": "Privacy profile to use. 'General' (Free up to 15,000 chars), or 29 specialized industry privacy profiles (30 total with General; 2,000-char Free trial per call (24h rolling on Web/Extension); unlimited on PRO/TEAMS/SDK): 'Dev', 'Medical', 'Pharma', 'Biotech', 'Telecom', 'Legal', 'Compliance', 'CCPA', 'Finance', 'Bizops', 'Sales', 'WealthMgmt', 'Insurance', 'Accounting', 'Underwriting', 'Automotive', 'Energy', 'Hospitality', 'HR', 'Security', 'Marketing', 'Support', 'RealEstate', 'Agents', 'Academic', 'Creative', 'Tech', 'Personal', 'Engineering'. Defaults to 'General'."
           },
           "sector": {
             "type": "string",
@@ -1261,7 +1261,7 @@
     {
       "uri": "mcp://privacyscrubber/profiles/catalog",
       "name": "ZTDS 30 Industry Profiles Catalog",
-      "description": "Complete directory of all 30 specialized PrivacyScrubber PII & secrets detection profiles and regulatory coverage.",
+      "description": "Complete directory of all 30 PrivacyScrubber (General + 29 specialized) PII & secrets detection profiles and regulatory coverage.",
       "mimeType": "text/markdown"
     },
     {

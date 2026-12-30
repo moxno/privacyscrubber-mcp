@@ -25,7 +25,27 @@ To check your setup at any time: `npx -y @privacyscrubber/mcp-server doctor`.
 
 **Free tier limits:** 25 masking calls per day (resets at 00:00 UTC) and up to 15,000 characters per call (2,000 with an industry profile). Agent guard calls that find nothing to mask are not counted. `check_status` shows `Today: N/25`.
 
-**Requirements:** Node.js 20 or newer. Node 24+ is only needed to verify ZTDS-LIC-v2 license keys.
+**Requirements:** Node.js 20 or newer. Node 24+ is only needed to verify post-quantum hybrid `ZTDS-LIC-v2` offline license keys (Ed25519 + ML-DSA-87 FIPS 204).
+
+---
+
+## Native Google Antigravity Plugin & Interactive MCP App Dashboard (`v2.5.12`)
+
+![PrivacyScrubber Google Antigravity Plugin](https://privacyscrubber.com/assets/img/features/mcp-antigravity-plugin.webp)
+
+Install the native plugin bundle (includes the `guard` MCP server with 12 tools, deterministic `PreToolUse` secret-blocking hook, `privacyscrubber-guard` skill, `AGENTS.md` rule, and `ztds-compliance-auditor` subagent):
+
+```bash
+agy plugin install https://github.com/moxno/privacyscrubber-mcp
+```
+
+Run `check_status` inside any MCP Apps-capable client (Google Antigravity, Claude Desktop, VS Code, Cursor) to open the **live zero-egress security dashboard** (`ui://ztds/dashboard.html`):
+
+![PrivacyScrubber MCP App Security Dashboard](https://privacyscrubber.com/assets/img/features/mcp-app-dashboard.webp)
+
+- **Live Telemetry & Hook Proof:** 7-day / all-time masked entities, `PreToolUse` secret blocks, RAM vault footprint, daily quota (`N/25`), and 1-click SHA-256 attestation receipt copy.
+- **3-Tab License Comparison & Offline Activation:** Compare **TEAMS** ($99/mo flat, 7-day free trial), **Solo PRO** ($15/mo or $110 lifetime), and **Developer SDK** ($299/mo) side by side, paste a `PS-...` or `ZTDS-LIC-...` key, and click **Activate Offline** (no IDE restart).
+- **SIEM & Compliance Export (`--toolset=full`):** `export_audit_log` writes zero-PII SHA-256 tamper-detectable logs in `CEF`, `RFC 5424 Syslog`, `JSONL`, or `PSR-2` Markdown/JSON.
 
 ---
 
@@ -93,7 +113,7 @@ Older tool names keep working in every toolset, so existing setups do not break:
 ### `check_status` (agent and full toolsets)
 
 ```text
-PrivacyScrubber MCP Server v2.5.11
+PrivacyScrubber MCP Server v2.5.12
 Toolset: agent
 Tier: FREE
 Today: 5/25 (resets 00:00 UTC; clean guard_*/audit_context calls are not counted)
@@ -289,7 +309,7 @@ See [SECURITY_MODEL.md](./SECURITY_MODEL.md) and [SECURITY.md](./SECURITY.md).
 [![OSF DOI](https://img.shields.io/badge/OSF%20DOI-10.17605%2FOSF.IO%2F5BYJF-blue.svg)](https://osf.io/5byjf/)
 [![SSRN](https://img.shields.io/badge/SSRN-7335581-darkred.svg)](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7335581)
 [![IETF Specification](https://img.shields.io/badge/IETF-ZTDS--Protocol-0284c7.svg)](https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/)
-[![ZTDS Verified](https://ztds.ai/badge/privacyscrubber-sdk.svg)](https://ztds.ai/registry/#privacyscrubber-mcp)
+[![ZTDS Verified](https://ztds.ai/badge/privacyscrubber-mcp.svg)](https://ztds.ai/registry/#privacyscrubber-mcp)
 [![Cursor Directory](https://img.shields.io/badge/Cursor%20Directory-Verified%20Plugin-000000.svg)](https://cursor.directory/plugins/privacyscrubber-mcp)
 [![Glama.ai](https://glama.ai/mcp/servers/moxno/privacyscrubber-mcp/badge)](https://glama.ai/mcp/servers/moxno/privacyscrubber-mcp)
 [![GitHub Stars](https://img.shields.io/github/stars/moxno/privacyscrubber-mcp?style=social)](https://github.com/moxno/privacyscrubber-mcp)
@@ -319,6 +339,6 @@ PrivacyScrubber implements the Zero-Trust Data Sanitization (ZTDS) protocol, whi
 
 ## License and intellectual property
 
-Dual Community & Commercial License. Copyright (c) 2026 [Ilya Sibiryakov](https://privacyscrubber.com) (BrandMeWeb). All Rights Reserved. Free for personal and local IDE evaluation under the published quotas; commercial organization deployment, the 30 specialized industry profiles, reverse engineering and competing redistribution are governed by [LICENSE](./LICENSE).
+Dual Community & Commercial License. Copyright (c) 2026 [Ilya Sibiryakov](https://privacyscrubber.com) (BrandMeWeb). All Rights Reserved. Free for personal and local IDE evaluation under the published quotas; commercial organization deployment, the 29 specialized industry profiles (30 total), reverse engineering and competing redistribution are governed by [LICENSE](./LICENSE).
 
 The ZTDS architecture implemented in this package is proprietary technology of Ilya Sibiryakov (BrandMeWeb), U.S. and international patents pending. Details: [privacyscrubber.com/patents/](https://privacyscrubber.com/patents/).

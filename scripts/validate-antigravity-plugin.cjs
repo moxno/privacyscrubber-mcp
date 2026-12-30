@@ -60,6 +60,19 @@ function validateManifest() {
   const svgRaw = fs.readFileSync(logoPath, "utf8");
   assert(svgRaw.includes('viewBox="0 0 128 128"') && svgRaw.includes('width="128"') && svgRaw.includes('height="128"'), "logo SVG must be square 128x128");
 
+  const rootManifestPath = path.join(REPO_ROOT, "plugin.json");
+  assert(fs.existsSync(rootManifestPath), "Missing root plugin.json");
+  const rootManifest = JSON.parse(fs.readFileSync(rootManifestPath, "utf8"));
+  assert.strictEqual(rootManifest.name, manifest.name, "Root plugin.json name mismatch");
+  assert.strictEqual(rootManifest.version, manifest.version, "Root plugin.json version mismatch");
+
+  const agyMarketplacePath = path.join(REPO_ROOT, ".antigravity-plugin", "marketplace.json");
+  assert(fs.existsSync(agyMarketplacePath), "Missing .antigravity-plugin/marketplace.json");
+  const agyMarketplace = JSON.parse(fs.readFileSync(agyMarketplacePath, "utf8"));
+  assert(Array.isArray(agyMarketplace.plugins) && agyMarketplace.plugins[0], "Invalid .antigravity-plugin/marketplace.json plugins array");
+  assert.strictEqual(agyMarketplace.plugins[0].name, manifest.name, "marketplace.json plugin name mismatch");
+  assert.strictEqual(agyMarketplace.plugins[0].version, manifest.version, "marketplace.json plugin version mismatch");
+
   return manifest;
 }
 

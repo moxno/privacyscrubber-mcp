@@ -1305,7 +1305,7 @@ export async function runStatus(rawArgs = [], opts = {}) {
       if (lic.expires) {
         console.log(`Expires: ${new Date(lic.expires).toISOString().split('T')[0]}${lic.expiringSoon ? ` (~${lic.hoursLeft}h remaining)` : ''}`);
       }
-      console.log(`Profiles: ${Array.isArray(lic.allowedProfiles) ? lic.allowedProfiles.join(', ') : (lic.isPro ? 'All 30 profiles (unlimited chars)' : 'All 30 profiles (15k General / 5k industry trial per call)')}`);
+      console.log(`Profiles: ${Array.isArray(lic.allowedProfiles) ? lic.allowedProfiles.join(', ') : (lic.isPro ? 'All 30 profiles (unlimited chars)' : 'All 30 profiles (15k General / 2k industry trial per call)')}`);
       console.log(todaySummary);
       console.log(`Configured IDEs: ${configuredTargets.length > 0 ? configuredTargets.join(', ') : 'none (run: npx -y @privacyscrubber/mcp-server install)'}`);
       if (!lic.isPro) {

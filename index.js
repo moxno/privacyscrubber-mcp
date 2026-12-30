@@ -1749,7 +1749,7 @@ function psr2Lines(r) {
 }
 function formatPsr2Report({ format, receipt, telemetry, company_name, department, utmSource, utmMedium }) {
   const entitySummary = Object.entries(telemetry.entities).map(([t, count]) => `[${t}]: ${count}`).join(', ') || 'None (Clean)';
-  const teamsUrl = `https://privacyscrubber.com/teams?tier=teams&utm_source=${utmSource}&utm_medium=${utmMedium}&utm_campaign=teams_upgrade`;
+  const teamsUrl = `https://privacyscrubber.com/teams/?tier=teams&utm_source=${utmSource}&utm_medium=${utmMedium}&utm_campaign=teams_upgrade`;
   const sdkUrl = `https://privacyscrubber.com/sdk/?tier=sdk&utm_source=${utmSource}&utm_medium=${utmMedium}&utm_campaign=sdk_pipeline`;
   if (format === 'json') {
     return JSON.stringify({
@@ -5271,7 +5271,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       }
 
       const defaultTemplate = {
-        "_comment": "PrivacyScrubber local configuration. Add custom rules and restart your MCP client (Cursor/Windsurf). Details: https://privacyscrubber.com/docs/config?utm_source=mcp_cli&utm_medium=terminal",
+        "_comment": "PrivacyScrubber local configuration. Add custom rules and restart your MCP client (Cursor/Windsurf). Details: https://privacyscrubber.com/pii-mcp/?utm_source=mcp_cli&utm_medium=terminal",
         "customRules": [
           {
             "pattern": "my-secret-pattern-\\d+",
@@ -5507,7 +5507,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         );
       } else if (license.isEval) {
         lines.push(
-          `Status: EVAL evaluation key active (all 30 profiles 5k trial, max ${EVAL_TIER_DAILY_LIMIT} req/day).`,
+          `Status: EVAL evaluation key active (all 30 profiles 2k trial, max ${EVAL_TIER_DAILY_LIMIT} req/day).`,
           ...(license.expiringSoon ? [
             `Evaluation key expires in ~${String(license.hoursLeft)}h.`
           ] : []),
@@ -7185,7 +7185,7 @@ Before reading sensitive files, running terminal commands that may print credent
       };
       const scopeDesc = license.isPro
         ? (license.allowedProfiles ? `Scoped Profiles (${license.allowedProfiles.join(', ')})` : "30 Vertical Profiles Active")
-        : (license.isEval ? `EVAL Engine (30 Profiles, ${EVAL_TIER_DAILY_LIMIT} req/day cap)` : "Baseline Engine + 5k Vertical Preview");
+        : (license.isEval ? `EVAL Engine (30 Profiles, ${EVAL_TIER_DAILY_LIMIT} req/day cap)` : "Baseline Engine + 2k Vertical Preview");
       const infoText = [
         `# ZTDS (Zero-Trust Data Sanitization) Open Standard`,
         `Specification: RFC v1.0 (https://ztds.ai/standard/)`,

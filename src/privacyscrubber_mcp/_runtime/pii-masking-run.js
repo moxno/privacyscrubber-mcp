@@ -55,7 +55,7 @@ if (isWrapFlag) {
 
 if (psArgs.includes("--version") || psArgs.includes("-v")) {
   const pkgPath = path.resolve(__dirname, './package.json');
-  let version = '2.5.11';
+  let version = '2.5.12';
   try { version = JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version; } catch (_) {}
   console.log(`ps-guard / pii-masking-run v${version} (PrivacyScrubber MCP)`);
   process.exit(0);
@@ -873,7 +873,7 @@ function performSanitization(text, { perCallQuota = false } = {}) {
 
   const preExhaustedBlock = isWrapMode && !cliQuotaCharged ? precheckDailyQuotaState(license) : null;
 
-  const limit = (normalizedProfile !== "general" && !license.isPro) ? 5000 : 15000;
+  const limit = (normalizedProfile !== "general" && !license.isPro) ? 2000 : 15000;
   let textToScrub = text;
   let wasTruncated = false;
   if (!license.isPro) {
