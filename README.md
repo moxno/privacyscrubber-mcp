@@ -45,7 +45,14 @@ Run `check_status` inside any MCP Apps-capable client (Google Antigravity, Claud
 
 - **Live Telemetry & Hook Proof:** 7-day / all-time masked entities, `PreToolUse` secret blocks, RAM vault footprint, daily quota (`N/25`), and 1-click SHA-256 attestation receipt copy.
 - **3-Tab License Comparison & Offline Activation:** Compare **TEAMS** ($99/mo flat, 7-day free trial), **Solo PRO** ($15/mo or $110 lifetime), and **Developer SDK** ($299/mo) side by side, paste a `PS-...` or `ZTDS-LIC-...` key, and click **Activate Offline** (no IDE restart).
-- **SIEM & Compliance Export (`--toolset=full`):** `export_audit_log` writes zero-PII SHA-256 tamper-detectable logs in `CEF`, `RFC 5424 Syslog`, `JSONL`, or `PSR-2` Markdown/JSON.
+- **SIEM & Compliance Export (`--toolset=full`):** `export_audit_log` writes zero-PII SHA-256 tamper-detectable logs in `CEF`, `RFC 5424 Syslog`, `JSONL`, `JSON`, or `Markdown` (paired with `PSR-2` SHA-256 receipts on every masking call).
+
+### PII MCP Server vs. Developer SDK (Which One Do You Need?)
+
+| Workload | Package | License & Key Rule |
+| :--- | :--- | :--- |
+| AI IDEs & Coding Agents (Claude Code, Cursor, Claude Desktop, Antigravity, Windsurf, Codex CLI, Gemini CLI, OpenCode) | **`@privacyscrubber/mcp-server`** (local stdio) | Free (`25` calls/day), 7-day `EVAL` (`250` calls/day), `PRO` (`$15/mo` / `$110`), `TEAMS` (`$99/mo` flat), or `SDK` (`$299/mo`). |
+| Production Node.js / TypeScript backends, RAG vector lakes, Vercel AI / OpenAI Agents SDK, CI/CD | **`@privacyscrubber/sdk`** ([privacyscrubber.com/sdk/](https://privacyscrubber.com/sdk/)) | `Developer SDK` (`$299/mo` or `$2,990/yr`) or Enterprise only. `PRO`/`TEAMS` human-seat keys are rejected by backend SDK APIs with `LICENSE_TIER_MISMATCH`. |
 
 ---
 
