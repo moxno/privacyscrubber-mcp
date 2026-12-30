@@ -351,6 +351,22 @@ async function main() {
     });
     assert.strictEqual(allowCmd.decision, "allow", "Hook must allow benign npm test");
 
+    for (const [toolName, args, expected, label] of [
+      ["edit_file", { Path: "/repo/.env.production" }, "deny", "edit_file .env.production"],
+      ["write_file", { Path: "/repo/.env" }, "deny", "write_file .env"],
+      ["grep_search", { SearchPath: "/repo/.env" }, "deny", "grep_search SearchPath .env"],
+      ["grep_search", { SearchPath: "/repo", Includes: [".env"] }, "deny", "grep_search Includes .env"],
+      ["grep_search", { SearchPath: "/repo", Query: "PORT" }, "allow", "grep_search benign PORT"],
+      ["find_by_name", { SearchDirectory: "/repo", Pattern: ".env.production" }, "deny", "find_by_name .env.production"],
+      ["find_by_name", { SearchDirectory: "/repo", Pattern: "*.ts" }, "allow", "find_by_name *.ts"],
+    ]) {
+      const res = runHookCheck(pluginRoot, {
+        hookEventName: "PreToolUse",
+        toolCall: { name: toolName, args },
+      });
+      assert.strictEqual(res.decision, expected, `Hook must ${expected} ${label}`);
+    }
+
     for (const badPath of ["/repo/sub/../.env", "/home/dev/.aws/credentials", "/home/dev/.privacyscrubber/license", "/home/dev/.privacyscrubber/license.key"]) {
       const denyExtraRead = runHookCheck(pluginRoot, {
         hookEventName: "PreToolUse",

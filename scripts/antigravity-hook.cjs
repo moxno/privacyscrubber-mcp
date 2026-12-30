@@ -150,20 +150,51 @@ function evaluatePayload(raw) {
   const toolName = String(toolCall.name || payload.toolName || payload.tool_name || "");
   const args = toolCall.args && typeof toolCall.args === "object" ? toolCall.args : payload.toolInput || payload.tool_input || payload;
 
-  const isReadTool = /^(?:read_file|view_file|Read|View|ReadFile)$/i.test(toolName);
+  const isWriteFileTool = /^(?:edit_file|write_file|Edit|MultiEdit|Write)$/i.test(toolName);
+  const isReadOrSearchTool = /^(?:read_file|view_file|grep_search|find_by_name|Read|View|ReadFile|Grep|Glob)$/i.test(toolName);
   const isShellTool = /^(?:run_command|Bash|Execute|run_terminal_cmd)$/i.test(toolName);
 
-  if (isReadTool) {
-    const candidatePath = String(
-      args.Path || args.AbsolutePath || args.file_path || args.path || args.target_file || ""
-    ).trim();
-    if (isSensitiveFile(candidatePath)) {
-      const base = path.posix.basename(normalizeCandidatePath(candidatePath));
-      recordHookDeny(toolName || "read_file", "sensitive_file_read");
-      respond({
-        decision: "deny",
-        reason: `Blocked by PrivacyScrubber ZTDS policy: Direct read of sensitive file '${base}' risks credential egress. Call 'mcp_privacyscrubber_guard_guard_read_file' (or 'sanitize_file') to tokenize secrets in local RAM first.`,
-      });
+  if (isWriteFileTool || isReadOrSearchTool) {
+    const candidates = [
+      String(
+        args.Path ||
+          args.AbsolutePath ||
+          args.SearchPath ||
+          args.SearchDirectory ||
+          args.TargetFile ||
+          args.file_path ||
+          args.path ||
+          args.target_file ||
+          ""
+      ).trim(),
+    ];
+    if (/^(?:grep_search|find_by_name|Grep|Glob)$/i.test(toolName)) {
+      if (typeof args.Pattern === "string" && args.Pattern.trim()) candidates.push(args.Pattern.trim());
+      if (typeof args.glob === "string" && args.glob.trim()) candidates.push(args.glob.trim());
+      if (Array.isArray(args.Includes)) {
+        for (const inc of args.Includes) {
+          if (typeof inc === "string" && inc.trim()) candidates.push(inc.trim());
+        }
+      } else if (typeof args.Includes === "string" && args.Includes.trim()) {
+        candidates.push(args.Includes.trim());
+      }
+    }
+    const matchedPath = candidates.find((cand) => cand && isSensitiveFile(cand));
+    if (matchedPath) {
+      const base = path.posix.basename(normalizeCandidatePath(matchedPath));
+      if (isWriteFileTool) {
+        recordHookDeny(toolName || "edit_file", "sensitive_file_write");
+        respond({
+          decision: "deny",
+          reason: `Blocked by PrivacyScrubber ZTDS policy: Direct edit/write of sensitive file '${base}' risks credential exposure in model context. Call 'mcp_privacyscrubber_guard_guard_apply_patch' to restore surrogate tokens on disk locally.`,
+        });
+      } else {
+        recordHookDeny(toolName || "read_file", "sensitive_file_read");
+        respond({
+          decision: "deny",
+          reason: `Blocked by PrivacyScrubber ZTDS policy: Direct read or search of sensitive file '${base}' risks credential egress. Call 'mcp_privacyscrubber_guard_guard_read_file' (or 'sanitize_file') to tokenize secrets in local RAM first.`,
+        });
+      }
       return;
     }
   }

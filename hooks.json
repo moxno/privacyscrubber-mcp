@@ -3,7 +3,7 @@
     "enabled": true,
     "PreToolUse": [
       {
-        "matcher": "read_file|view_file|run_command",
+        "matcher": "read_file|view_file|edit_file|write_file|grep_search|find_by_name|run_command",
         "hooks": [
           {
             "type": "command",

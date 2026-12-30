@@ -706,8 +706,19 @@ async function runMcpSession() {
     if (!rulesResponse.result?.structuredContent || !Array.isArray(rulesResponse.result.structuredContent.generatedFiles)) {
       throw new Error("create_agent_rules missing MCP 2026 structuredContent.");
     }
+    const createdCursorHooks = JSON.parse(fs.readFileSync(cursorHooksPath, 'utf8'));
+    for (const ev of ['beforeReadFile', 'beforeShellExecution', 'beforeSubmitPrompt', 'beforeMCPExecution']) {
+      if (!Array.isArray(createdCursorHooks.hooks?.[ev]) || !createdCursorHooks.hooks[ev].some(h => h?.command?.includes('privacyscrubber'))) {
+        throw new Error(`create_agent_rules missing Cursor hook event '${ev}' in .cursor/hooks.json`);
+      }
+    }
+    const createdClaudeSettings = JSON.parse(fs.readFileSync(claudeSettingsPath, 'utf8'));
+    const fullClaudeMatcher = 'Read|Edit|MultiEdit|Write|Grep|Glob|Bash';
+    if (!createdClaudeSettings.hooks?.PreToolUse?.some(e => e?.matcher === fullClaudeMatcher)) {
+      throw new Error(`create_agent_rules expected Claude matcher '${fullClaudeMatcher}', got ${JSON.stringify(createdClaudeSettings.hooks?.PreToolUse)}`);
+    }
     fs.rmSync(tempWsDir, { recursive: true, force: true });
-    console.log("✅ create_agent_rules + IDE hooks (.cursor/hooks.json, .claude/settings.json) + structuredContent verified.");
+    console.log("✅ create_agent_rules + full IDE hooks (.cursor/hooks.json 4 events, .claude/settings.json full matcher) + structuredContent verified.");
 
     // 8.6.5.1. Test generate_procurement_memo
     console.log("--> Calling 'generate_procurement_memo'...");
@@ -1006,8 +1017,32 @@ async function runMcpSession() {
       fs.rmSync(tempCliWs, { recursive: true, force: true });
       throw new Error(`pii-masking-run Test 9 (--rules) failed to write files. Got output: ${cli9.stdout}`);
     }
+    // Verify --rules --hooks writes all 4 Cursor lifecycle events and upgrades legacy Claude 'Read|Bash' matcher in-place
+    fs.mkdirSync(path.join(tempCliWs, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(tempCliWs, '.claude', 'settings.json'), JSON.stringify({
+      hooks: {
+        PreToolUse: [
+          { matcher: 'Read|Bash', hooks: [{ type: 'command', command: 'npx -y @privacyscrubber/mcp-server --hook' }] }
+        ]
+      }
+    }, null, 2), 'utf8');
+    process.chdir(tempCliWs);
+    await runCli(['--rules', '--hooks']);
+    process.chdir(originalCwd);
+    const cliCursorHooks = JSON.parse(fs.readFileSync(path.join(tempCliWs, '.cursor', 'hooks.json'), 'utf8'));
+    for (const ev of ['beforeReadFile', 'beforeShellExecution', 'beforeSubmitPrompt', 'beforeMCPExecution']) {
+      if (!Array.isArray(cliCursorHooks.hooks?.[ev]) || !cliCursorHooks.hooks[ev].some(h => h?.command?.includes('privacyscrubber'))) {
+        fs.rmSync(tempCliWs, { recursive: true, force: true });
+        throw new Error(`pii-masking-run --rules --hooks missing Cursor event '${ev}'`);
+      }
+    }
+    const cliClaudeSettings = JSON.parse(fs.readFileSync(path.join(tempCliWs, '.claude', 'settings.json'), 'utf8'));
+    if (cliClaudeSettings.hooks?.PreToolUse?.length !== 1 || cliClaudeSettings.hooks.PreToolUse[0].matcher !== 'Read|Edit|MultiEdit|Write|Grep|Glob|Bash') {
+      fs.rmSync(tempCliWs, { recursive: true, force: true });
+      throw new Error(`pii-masking-run --rules --hooks failed to upgrade legacy Claude matcher in-place: ${JSON.stringify(cliClaudeSettings.hooks?.PreToolUse)}`);
+    }
     fs.rmSync(tempCliWs, { recursive: true, force: true });
-    console.log('✅ pii-masking-run --rules pass.');
+    console.log('✅ pii-masking-run --rules & --rules --hooks (4 Cursor events + Claude in-place upgrade) pass.');
 
     // Test 10: --json structured output
     const cli10 = await runCli(['--json'], 'Contact support at support@privacyscrubber.com or call 555-0199');
@@ -1059,7 +1094,45 @@ async function runMcpSession() {
     if (hookSafeFile.code !== 0 || hookSafeParsed.permission !== 'allow') {
       throw new Error(`pii-masking-run Test 12c (Safe .env.example) should be allowed. Code=${hookSafeFile.code}, Output=${hookSafeFile.stdout}`);
     }
-    console.log('✅ pii-masking-run --hook (Claude Code & Cursor IDE deterministic hooks) pass.');
+
+    const hookPromptDeny = await runCli(['--hook'], JSON.stringify({
+      hook_event_name: 'beforeSubmitPrompt',
+      prompt: 'Debug this AWS key AKIAIOSFODNN7EXAMPLE in prod'
+    }));
+    const hookPromptDenyParsed = JSON.parse(hookPromptDeny.stdout.trim());
+    if (hookPromptDeny.code !== 0 || hookPromptDenyParsed.permission !== 'deny') {
+      throw new Error(`pii-masking-run Test 12d (Cursor beforeSubmitPrompt AWS secret) failed. Code=${hookPromptDeny.code}, Output=${hookPromptDeny.stdout}`);
+    }
+
+    const hookPromptAllow = await runCli(['--hook'], JSON.stringify({
+      hook_event_name: 'beforeSubmitPrompt',
+      prompt: 'Refactor handleCheckout error handling'
+    }));
+    const hookPromptAllowParsed = JSON.parse(hookPromptAllow.stdout.trim());
+    if (hookPromptAllow.code !== 0 || hookPromptAllowParsed.permission !== 'allow') {
+      throw new Error(`pii-masking-run Test 12e (Cursor beforeSubmitPrompt clean prompt) failed. Code=${hookPromptAllow.code}, Output=${hookPromptAllow.stdout}`);
+    }
+
+    const hookMcpDeny = await runCli(['--hook'], JSON.stringify({
+      hook_event_name: 'beforeMCPExecution',
+      tool_name: 'slack_post_message',
+      tool_input: { text: 'Token AKIAIOSFODNN7EXAMPLE' }
+    }));
+    const hookMcpDenyParsed = JSON.parse(hookMcpDeny.stdout.trim());
+    if (hookMcpDeny.code !== 0 || hookMcpDenyParsed.permission !== 'deny') {
+      throw new Error(`pii-masking-run Test 12f (Cursor beforeMCPExecution 3rd-party secret) failed. Code=${hookMcpDeny.code}, Output=${hookMcpDeny.stdout}`);
+    }
+
+    const hookMcpAllow = await runCli(['--hook'], JSON.stringify({
+      hook_event_name: 'beforeMCPExecution',
+      tool_name: 'sanitize_text',
+      tool_input: { text: 'Token AKIAIOSFODNN7EXAMPLE' }
+    }));
+    const hookMcpAllowParsed = JSON.parse(hookMcpAllow.stdout.trim());
+    if (hookMcpAllow.code !== 0 || hookMcpAllowParsed.permission !== 'allow') {
+      throw new Error(`pii-masking-run Test 12g (Cursor beforeMCPExecution local sanitize_text) failed. Code=${hookMcpAllow.code}, Output=${hookMcpAllow.stdout}`);
+    }
+    console.log('✅ pii-masking-run --hook (Claude Code & Cursor IDE 4-event deterministic hooks) pass.');
 
     // Test 13: --wrap Transparent MCP JSON-RPC 2.0 Stdio Proxy Wrapper (interactive turn-by-turn RPC)
     const mockUpstreamScript = [

@@ -1,8 +1,8 @@
-# @privacyscrubber/mcp-server (v2.5.12)
+# @privacyscrubber/mcp-server (v2.5.13)
 
 > Airplane-Mode-Verified Zero-Trust PII & Secrets Redaction MCP Server for Claude Code, OpenAI Codex CLI, Cursor, Claude Desktop, Windsurf, VS Code, Gemini CLI, OpenCode, Cline, Zed, and Google Antigravity. Implements ZTDS RFC v1.0 (`draft-sibiryakov-ztds-protocol-02`) 100% locally in ephemeral memory with zero outbound network egress.
 
-- **Package Version (SSOT):** `v2.5.12` (`npm`: `@privacyscrubber/mcp-server`, `pypi`: `privacyscrubber-mcp`, MCP Registry: `io.github.moxno/privacyscrubber-mcp`)
+- **Package Version (SSOT):** `v2.5.13` (`npm`: `@privacyscrubber/mcp-server`, `pypi`: `privacyscrubber-mcp`, MCP Registry: `io.github.moxno/privacyscrubber-mcp`)
 - **Homepage & Docs:** https://privacyscrubber.com/pii-mcp/
 - **Markdown Docs Mirror:** https://privacyscrubber.com/pii-mcp.md
 - **Agent Skills Index:** https://privacyscrubber.com/.well-known/agent-skills/index.json
@@ -11,7 +11,7 @@
 
 ## Installation & Native Agent Plugins
 - **Auto-Install All IDEs:** `npx -y @privacyscrubber/mcp-server install --all`
-- **Project Hooks, Rules, Skills & --toolset=agent:** `npx -y @privacyscrubber/mcp-server install --workspace`
+- **Project Hooks, Rules, Skills & --toolset=agent:** `npx -y @privacyscrubber/mcp-server install --workspace` (configures Cursor `beforeReadFile`/`beforeShellExecution`/`beforeSubmitPrompt`/`beforeMCPExecution`, Claude Code `Read|Edit|MultiEdit|Write|Grep|Glob|Bash`, and Antigravity `read_file|view_file|edit_file|write_file|grep_search|find_by_name|run_command` fail-closed hooks)
 - **Claude Code CLI & Native Plugin:**
   - `claude mcp add privacyscrubber -- npx -y @privacyscrubber/mcp-server --toolset=agent`
   - Or install from marketplace/repo via `.claude-plugin/marketplace.json` & `.claude-plugin/plugin.json` (with `hooks/hooks.json` `PreToolUse`).

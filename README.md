@@ -29,7 +29,7 @@ To check your setup at any time: `npx -y @privacyscrubber/mcp-server doctor`.
 
 ---
 
-## Native Google Antigravity Plugin & Interactive MCP App Dashboard (`v2.5.12`)
+## Native Google Antigravity Plugin & Interactive MCP App Dashboard (`v2.5.13`)
 
 ![PrivacyScrubber Google Antigravity Plugin](https://privacyscrubber.com/assets/img/features/mcp-antigravity-plugin.webp)
 
@@ -120,7 +120,7 @@ Older tool names keep working in every toolset, so existing setups do not break:
 ### `check_status` (agent and full toolsets)
 
 ```text
-PrivacyScrubber MCP Server v2.5.12
+PrivacyScrubber MCP Server v2.5.13
 Toolset: agent
 Tier: FREE
 Today: 5/25 (resets 00:00 UTC; clean guard_*/audit_context calls are not counted)
@@ -264,7 +264,7 @@ cat .env | npx -y -p @privacyscrubber/mcp-server ps-guard --profile dev
 npx -y -p @privacyscrubber/mcp-server ps-guard -- npm test
 npx -y -p @privacyscrubber/mcp-server ps-guard --diff --staged
 
-# IDE hook handler (Claude Code PreToolUse, Cursor beforeReadFile / beforeShellExecution)
+# IDE hook handler (Claude Code PreToolUse: Read|Edit|MultiEdit|Write|Grep|Glob|Bash; Cursor: beforeReadFile / beforeShellExecution / beforeSubmitPrompt / beforeMCPExecution)
 npx -y @privacyscrubber/mcp-server --hook
 
 # Wrap another MCP server so its tool output is masked locally

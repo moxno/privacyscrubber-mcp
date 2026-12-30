@@ -1,9 +1,9 @@
 {
-  "description": "PrivacyScrubber ZTDS PreToolUse guard routing sensitive file reads and shell commands through local memory sanitization",
+  "description": "PrivacyScrubber ZTDS PreToolUse guard routing sensitive file reads, writes, searches, and shell commands through local memory sanitization",
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "Read|Bash",
+        "matcher": "Read|Edit|MultiEdit|Write|Grep|Glob|Bash",
         "hooks": [
           {
             "type": "command",

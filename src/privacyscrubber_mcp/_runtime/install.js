@@ -853,7 +853,7 @@ Options:
           try { cursorHooks = JSON.parse(fs.readFileSync(cursorHooksPath, 'utf8')); } catch (_) {}
         }
         if (!cursorHooks.hooks || typeof cursorHooks.hooks !== 'object') cursorHooks.hooks = {};
-        for (const ev of ['beforeReadFile', 'beforeShellExecution']) {
+        for (const ev of ['beforeReadFile', 'beforeShellExecution', 'beforeSubmitPrompt', 'beforeMCPExecution']) {
           if (!Array.isArray(cursorHooks.hooks[ev])) cursorHooks.hooks[ev] = [];
           if (!cursorHooks.hooks[ev].some(h => h && h.command && h.command.includes('privacyscrubber'))) {
             cursorHooks.hooks[ev].push({ command: hookCmd });
@@ -869,12 +869,23 @@ Options:
         }
         if (!claudeSettings.hooks || typeof claudeSettings.hooks !== 'object') claudeSettings.hooks = {};
         if (!Array.isArray(claudeSettings.hooks.PreToolUse)) claudeSettings.hooks.PreToolUse = [];
+        const fullClaudeMatcher = 'Read|Edit|MultiEdit|Write|Grep|Glob|Bash';
+        for (const entry of claudeSettings.hooks.PreToolUse) {
+          if (
+            entry &&
+            entry.matcher === 'Read|Bash' &&
+            Array.isArray(entry.hooks) &&
+            entry.hooks.some(h => h && h.command && h.command.includes('privacyscrubber'))
+          ) {
+            entry.matcher = fullClaudeMatcher;
+          }
+        }
         const hasClaudeHook = claudeSettings.hooks.PreToolUse.some(entry =>
           Array.isArray(entry?.hooks) && entry.hooks.some(h => h && h.command && h.command.includes('privacyscrubber'))
         );
         if (!hasClaudeHook) {
           claudeSettings.hooks.PreToolUse.push({
-            matcher: 'Read|Bash',
+            matcher: fullClaudeMatcher,
             hooks: [{ type: 'command', command: hookCmd }]
           });
         }

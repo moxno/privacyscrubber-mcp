@@ -1,7 +1,7 @@
 {
   "serverInfo": {
     "name": "privacyscrubber/pii-masking-mcp",
-    "version": "2.5.12",
+    "version": "2.5.13",
     "websiteUrl": "https://privacyscrubber.com/pii-mcp/",
     "standardSpecificationUrl": "https://datatracker.ietf.org/doc/draft-sibiryakov-ztds-protocol/",
     "standardDraft": "draft-sibiryakov-ztds-protocol-02",
@@ -9,6 +9,7 @@
     "defaultToolset": "simple",
     "defaultToolCount": 3,
     "fullToolCount": 30,
+    "fullStandardToolCount": 30,
     "toolsetCounts": {
       "simple": 3,
       "core": 5,
@@ -20,7 +21,7 @@
     "conformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-WEB-D0EA62",
     "mcpConformanceCertificateId": "ZTDS-CERT-2026-PRIVACYSCRUBBER-MCP--D69F04",
     "pricing": {
-      "free": "$0 (25 masking calls/day (15,000 chars General / 2,000 chars across 29 specialized profiles per call); 30 industry profiles total on Web/Extension; local session quota on SDK/MCP)",
+      "free": "$0 (25 masking calls/day: 15,000 chars General / 2,000 chars across 29 specialized profiles per call; 7-day EVAL trial: 250 calls/day)",
       "pro": "$15/mo or $110 Lifetime",
       "teams": "$99/mo flat or $1,000/yr (unlimited company seats)",
       "developerSdk": "$299/mo or $2,990/yr (unlimited backend nodes)"
@@ -852,7 +853,7 @@
     },
     {
       "name": "export_audit_log",
-      "description": "Zero-Trust Enterprise Compliance: Exports a SHA-256 tamper-detectable audit log in SIEM standard formats (CEF / ArcSight, RFC 5424 Syslog, JSONL, or JSON) with zero plaintext PII leakage. Can write directly to a local log file or stream.",
+      "description": "Zero-Trust Enterprise Compliance: Exports a SHA-256 tamper-detectable audit log in SIEM standard formats (CEF / ArcSight, RFC 5424 Syslog, JSONL, JSON, or Markdown) with zero plaintext PII leakage. Can write directly to a local log file or stream.",
       "annotations": {
         "title": "Export SIEM Compliance Audit Log",
         "readOnlyHint": false,
