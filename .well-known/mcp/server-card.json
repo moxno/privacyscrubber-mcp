@@ -1248,6 +1248,17 @@
       "mimeType": "application/json"
     },
     {
+      "uri": "ui://ztds/dashboard.html",
+      "name": "ZTDS Firewall Live Dashboard",
+      "description": "Interactive Antigravity MCP App displaying zero-PII sanitization metrics, hook interceptions, RAM vault status, and session controls.",
+      "mimeType": "text/html;profile=mcp-app",
+      "_meta": {
+        "ui": {
+          "prefersBorder": false
+        }
+      }
+    },
+    {
       "uri": "mcp://privacyscrubber/profiles/catalog",
       "name": "ZTDS 30 Industry Profiles Catalog",
       "description": "Complete directory of all 30 specialized PrivacyScrubber PII & secrets detection profiles and regulatory coverage.",
