@@ -30,21 +30,21 @@ Enforces local Zero-Trust Data Sanitization (ZTDS) with zero external network eg
 2. **Mask Sensitive Data (`sanitize_text` / `mask_text` / `ztds_sanitize`):** Tokenize raw identifiers into deterministic surrogates (`[EMAIL_1]`, `[OPENAI_KEY_1]`, `[SSN_1]`) stored solely in volatile process memory.
 3. **Protected Reads, Commands & Patches (`guard_read_file`, `guard_exec`, `guard_git_diff`, `guard_apply_patch`):** Read `.env`/credential files or inspect shell output safely without exposing cleartext secrets to model context, and hydrate patches locally on disk.
 4. **Restore Locally (`reveal_text` / `restore_text` / `stream_reveal_text` / `ztds_restore`):** Re-hydrate surrogate tokens inside the final local response or output file when cleartext is required locally.
-5. **Attestation & Memory Purge (`generate_compliance_report`, `export_audit_log`, `guard_session_reset`):** Generate deterministic SHA-256 compliance receipts (zero plaintext PII) and wipe volatile session maps on task completion.
+5. **Attestation & Memory Purge (`guard_session_info`, `guard_session_reset`, and under `--toolset=full`: `generate_compliance_report`, `export_audit_log`):** Generate deterministic SHA-256 compliance receipts (zero plaintext PII) and wipe volatile session maps on task completion.
 
 ## 3. Offline B2B License Activation (No Restart Config Prompt)
 
-The community baseline runs immediately on install (up to 15,000 chars on general PII and 5,000 chars trial quota across 30 specialized industry profiles). To unlock unlimited throughput across all 30 regulated verticals (`Medical`, `Finance`, `Legal`, `Compliance`, `HR`, `Security`, etc.), activate a commercial or evaluation key locally:
+The community baseline runs immediately on install (25 masking calls/day; up to 15,000 chars on General PII and 2,000 chars trial quota across 29 specialized industry profiles, 30 total). To unlock unlimited throughput across all 30 verticals (`Medical`, `Finance`, `Legal`, `Compliance`, `HR`, `Security`, etc.), activate a commercial or evaluation key locally:
 
 ```bash
-node skills/privacyscrubber-guard/scripts/activate-license.cjs "<PRIVACYSCRUBBER_KEY>"
-# Or via npm CLI:
 npx -y @privacyscrubber/mcp-server activate "<PRIVACYSCRUBBER_KEY>"
+# Or via plugin helper:
+node skills/privacyscrubber-guard/scripts/activate-license.cjs "<PRIVACYSCRUBBER_KEY>"
 ```
 
-This validates the cryptographic Ed25519 signature offline and stores the key with `0600` permissions in `${PLUGIN_DATA}/license.key` and `~/.privacyscrubber/license.key`.
+This validates the cryptographic signature offline and stores the key with `0600` permissions in `~/.privacyscrubber/license` (hot-reloads automatically on the next tool call).
 
-- **TEAMS (\$99/mo flat, unlimited seats) & 7-Day B2B Trial:** `https://privacyscrubber.com/pricing/?tier=teams&trial=true`
-- **Developer SDK (\$299/mo flat, <1ms headless Node.js/WASM):** `https://privacyscrubber.com/sdk/`
-- **SOLO PRO (\$15/mo or \$110 Lifetime):** `https://privacyscrubber.com/pricing/?tier=pro`
-- **CISO / VP Procurement Brief:** Run `generate_procurement_memo` MCP tool for an executive ROI and Statutory Risk Minimization packet.
+- **TEAMS ($99/mo flat, unlimited seats) & 7-Day B2B Trial:** `https://privacyscrubber.com/pricing/?tier=teams&trial=true&utm_source=mcp_server&utm_medium=skill`
+- **Developer SDK ($299/mo flat, <1ms headless Node.js):** `https://privacyscrubber.com/sdk/?utm_source=mcp_server&utm_medium=skill`
+- **SOLO PRO ($15/mo or $110 Lifetime):** `https://privacyscrubber.com/pricing/?tier=pro&utm_source=mcp_server&utm_medium=skill`
+- **CISO / VP Procurement Brief:** Run `generate_procurement_memo` (requires `--toolset=full`) for an executive ROI and Statutory Risk Minimization packet.

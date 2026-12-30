@@ -1,8 +1,8 @@
-# @privacyscrubber/mcp-server (v2.5.7)
+# @privacyscrubber/mcp-server (v2.5.11)
 
 > Airplane-Mode-Verified Zero-Trust PII & Secrets Redaction MCP Server for Claude Code, OpenAI Codex CLI, Cursor, Claude Desktop, Windsurf, VS Code, Gemini CLI, OpenCode, Cline, Zed, and Google Antigravity. Implements ZTDS RFC v1.0 (`draft-sibiryakov-ztds-protocol-02`) 100% locally in ephemeral memory with zero outbound network egress.
 
-- **Package Version (SSOT):** `v2.5.7` (`npm`: `@privacyscrubber/mcp-server`, `pypi`: `privacyscrubber-mcp`, MCP Registry: `io.github.moxno/privacyscrubber-mcp`)
+- **Package Version (SSOT):** `v2.5.11` (`npm`: `@privacyscrubber/mcp-server`, `pypi`: `privacyscrubber-mcp`, MCP Registry: `io.github.moxno/privacyscrubber-mcp`)
 - **Homepage & Docs:** https://privacyscrubber.com/pii-mcp/
 - **Markdown Docs Mirror:** https://privacyscrubber.com/pii-mcp.md
 - **Agent Skills Index:** https://privacyscrubber.com/.well-known/agent-skills/index.json
@@ -42,5 +42,5 @@
 ## Architectural Guarantees
 - **Stdio Air-Gapped Transport:** Zero listening ports, zero external subprocessors, and zero outbound prompt/file transmissions.
 - **Volatile Memory Token Map:** Surrogate placeholders (`[NAME_1]`, `[EMAIL_1]`, `[API_TOKEN_1]`) stay strictly in local process memory and zeroize on `ztds_reset_session` / exit.
-- **Offline License Activation:** Supports free General baseline (`15,000` chars) and offline Ed25519 keys via `PRIVACYSCRUBBER_KEY` unlocking all 30 specialized industry profiles (`PRO $15/mo` or `$110` Lifetime, `TEAMS $99/mo` flat, `Developer SDK $299/mo` or `$2,990/yr`).
+- **Offline License Activation:** Supports free tier (`25` masking calls/day; `15,000` chars General / `2,000` chars across 29 specialized industry profiles, 30 total) and offline keys via `npx -y @privacyscrubber/mcp-server activate <KEY>` (`~/.privacyscrubber/license`, `0600`) or `PRIVACYSCRUBBER_KEY` (`PRO $15/mo` or `$110` Lifetime, `TEAMS $99/mo` flat, `Developer SDK $299/mo` or `$2,990/yr`).
 - **Companion Developer SDK:** https://github.com/moxno/privacyscrubber-sdk · https://privacyscrubber.com/sdk/

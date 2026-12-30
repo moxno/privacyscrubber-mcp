@@ -97,7 +97,7 @@ PrivacyScrubber MCP Server v2.5.11
 Toolset: agent
 Tier: FREE
 Today: 5/25 (resets 00:00 UTC; clean guard_*/audit_context calls are not counted)
-Input size limit: 15,000 chars (General) / 5,000 chars (Industry trial)
+Input size limit: 15,000 chars (General) / 2,000 chars (Industry trial)
 ```
 
 ---
@@ -219,7 +219,7 @@ npx -y @privacyscrubber/mcp-server install --codex --rules
 
 **Python launcher (uvx / pip):** `uvx privacyscrubber-mcp`, or `pip install privacyscrubber-mcp` then `privacyscrubber-mcp`. Node.js 20+ must be installed on the machine.
 
-**Google Antigravity plugin:** `agy plugin install https://github.com/moxno/privacyscrubber-mcp`. The plugin uses the `agent` toolset and adds a `PreToolUse` hook that routes reads of `.env` files and keys through `guard_read_file`. To store a license key for the plugin: `node skills/privacyscrubber-guard/scripts/activate-license.cjs "<PRIVACYSCRUBBER_KEY>"`.
+**Google Antigravity plugin:** `agy plugin install https://github.com/moxno/privacyscrubber-mcp`. The plugin uses the `agent` toolset and adds a `PreToolUse` hook that routes reads of `.env` files and keys through `guard_read_file`. To store a license key, run `npx -y @privacyscrubber/mcp-server activate <YOUR_KEY>`.
 
 **MCP registry:** listed as `io.github.moxno/privacyscrubber-mcp`.
 
@@ -258,14 +258,14 @@ npx -y @privacyscrubber/mcp-server --wrap <command>
 
 | | Free | PRO | TEAMS | Developer SDK |
 | :--- | :--- | :--- | :--- | :--- |
-| Masking calls | 100 / day | Unlimited | Unlimited | Unlimited |
-| Text per call | 15,000 chars (5,000 with industry profiles) | Unlimited | Unlimited | Unlimited |
-| 30 industry profiles | 5,000-char trial per call | All | All | All |
+| Masking calls | 25 / day | Unlimited | Unlimited | Unlimited |
+| Text per call | 15,000 chars (2,000 with industry profiles) | Unlimited | Unlimited | Unlimited |
+| 29 specialized profiles (30 total) | 2,000-char trial per call | All | All | All |
 | Custom words and rules | No | Yes | Yes, shared | Yes |
 | Backend / RAG integration | No | No | No | Yes (`@privacyscrubber/sdk`) |
 | Price | $0 | $15/mo or $110 lifetime | $99/mo flat | $299/mo or $2,990/yr |
 
-[Compare plans and get a key](https://privacyscrubber.com/pricing/?utm_source=npm&utm_medium=readme&utm_campaign=mcp_server). From the terminal: `npx @privacyscrubber/mcp-server trial`.
+[Compare plans and get a key](https://privacyscrubber.com/pricing/?utm_source=mcp_server&utm_medium=readme&utm_campaign=mcp_server). From the terminal: `npx @privacyscrubber/mcp-server trial`.
 
 ---
 

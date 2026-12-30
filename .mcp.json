@@ -4,7 +4,8 @@
       "command": "npx",
       "args": [
         "-y",
-        "@privacyscrubber/mcp-server"
+        "@privacyscrubber/mcp-server",
+        "--toolset=agent"
       ]
     }
   }
